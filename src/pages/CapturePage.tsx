@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { getProducts, getVariants, type ProductVariant } from "@/lib/db";
 import { placeInRoom } from "@/lib/gemini";
 import { consumeGenPoint } from "@/lib/quota";
+import { saveImage, shareImage } from "@/lib/saveImage";
 import { t } from "@/lib/i18n";
 import Logo from "@/components/Logo";
 import VariantPicker from "@/components/VariantPicker";
@@ -224,19 +225,9 @@ export default function CapturePage() {
   // RESULT SCREEN
   // ─────────────────────────────────────────────────────────────────────────
   if (phase === "result" && resultImage) {
-    const filename = `furora-${product?.name?.replace(/\s+/g, "-").toLowerCase() ?? "result"}.jpg`;
-    const handleShare = async () => {
-      try {
-        const res  = await fetch(resultImage);
-        const blob = await res.blob();
-        const file = new File([blob], filename, { type: "image/jpeg" });
-        if (navigator.canShare?.({ files: [file] })) {
-          await navigator.share({ files: [file], title: product?.name ? `${product.name} ${t("inYourRoom")}` : t("heresRoom") });
-        } else {
-          const a = document.createElement("a"); a.href = resultImage; a.download = filename; a.click();
-        }
-      } catch { /* cancelled */ }
-    };
+    const filename = `furora-${product?.name?.replace(/\s+/g, "-").toLowerCase() ?? "result"}`;
+    const handleShare = () =>
+      shareImage(resultImage, filename, product?.name ? `${product.name} ${t("inYourRoom")}` : t("heresRoom"));
     return (
       <div className="relative w-full bg-background overflow-hidden" style={{ height: "100dvh" }}>
         <img src={resultImage} alt="Your room with the furniture"
@@ -261,12 +252,7 @@ export default function CapturePage() {
               <RotateCcw className="h-4 w-4" />{t("retry")}
             </button>
             <button
-              onClick={() => {
-                const a = document.createElement("a");
-                a.href = resultImage;
-                a.download = `furora-${product?.name?.replace(/\s+/g, "-").toLowerCase() ?? "result"}.jpg`;
-                a.click();
-              }}
+              onClick={() => saveImage(resultImage, filename)}
               className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-semibold text-black active:scale-95 transition-transform">
               <Download className="h-4 w-4" />{t("download")}
             </button>

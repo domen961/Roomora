@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { refinePlacement, type RefineMode } from "@/lib/gemini";
 import { consumeGenPoint } from "@/lib/quota";
+import { saveImage, shareImage } from "@/lib/saveImage";
 
 interface Props {
   result:             string;
@@ -22,7 +23,7 @@ const isMobile =
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 
 export default function ResultStep({ result, productName, category, merchantId, onReset, onRegenerate, freeRegenAvailable }: Props) {
-  const filename = `furora-${productName.replace(/\s+/g, "-").toLowerCase()}.jpg`;
+  const filename = `furora-${productName.replace(/\s+/g, "-").toLowerCase()}`;
   const regenHint = freeRegenAvailable ? t("regenFree") : t("regenAgain");
 
   // "Fix"/"HD" passes — refine or upgrade the current result in place (repeatable).
@@ -53,27 +54,8 @@ export default function ResultStep({ result, productName, category, merchantId, 
     }
   };
 
-  const handleDownload = () => {
-    const a = document.createElement("a");
-    a.href = shown;
-    a.download = filename;
-    a.click();
-  };
-
-  const handleShare = async () => {
-    try {
-      const res  = await fetch(shown);
-      const blob = await res.blob();
-      const file = new File([blob], filename, { type: "image/jpeg" });
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: `${productName} ${t("inYourRoom")}` });
-      } else {
-        handleDownload(); // fallback: download if share API unavailable
-      }
-    } catch {
-      // user cancelled — ignore
-    }
-  };
+  const handleDownload = () => saveImage(shown, filename);
+  const handleShare    = () => shareImage(shown, filename, `${productName} ${t("inYourRoom")}`);
 
   // ── Mobile: full-screen overlay (matches CapturePage result) ────────────────
   if (isMobile) {
