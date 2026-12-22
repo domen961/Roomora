@@ -109,10 +109,11 @@ export default function AccountTab({ user, merchantId }: Props) {
     if (deleteInput !== "DELETE") return;
     setDeleteLoading(true);
     try {
+      // The server deletes whichever account this token belongs to
+      const { data: { session } } = await supabase.auth.getSession();
       const res = await fetch("/api/delete-account", {
         method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ merchantId }),
+        headers: { "Authorization": `Bearer ${session?.access_token ?? ""}` },
       });
       if (res.ok) {
         await supabase.auth.signOut();

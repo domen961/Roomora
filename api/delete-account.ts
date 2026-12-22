@@ -5,7 +5,11 @@ export const config = {
 };
 
 /**
- * POST { merchantId: string }
+ * POST with `Authorization: Bearer <Supabase access token>`
+ * Deletes the signed-in user's own account. The account comes only from the
+ * verified token, never from the request body: merchant IDs are public (they are
+ * in every shop's embed code) and the Origin check below is easy to forge.
+ *
  * Deletes the merchant's auth user (which cascades to merchants, products,
  * product_variants via ON DELETE CASCADE) and removes their storage files.
  * Uses SUPABASE_SERVICE_ROLE_KEY — never callable from the browser directly.
@@ -14,8 +18,8 @@ export default async function handler(req: any, res: any) {
   if (req.method !== "POST") return res.status(405).end();
   { const _o=String(req.headers.origin||req.headers.referer||""); let _h=""; try{_h=new URL(_o).host.toLowerCase();}catch{} if(!_h||_h!==String(req.headers.host||"").toLowerCase()){res.status(403).json({error:"forbidden"});return;} }
 
-  const { merchantId } = req.body as { merchantId?: string };
-  if (!merchantId) return res.status(400).json({ error: "Missing merchantId" });
+  const token = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ""))?.[1];
+  if (!token) return res.status(401).json({ error: "Not signed in" });
 
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const serviceKey  = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -32,6 +36,14 @@ export default async function handler(req: any, res: any) {
   };
 
   try {
+    // Supabase validates the token and tells us whose it is
+    const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: { "apikey": serviceKey, "Authorization": `Bearer ${token}` },
+    });
+    if (!userRes.ok) return res.status(401).json({ error: "Not signed in" });
+    const merchantId = (await userRes.json() as { id?: string }).id;
+    if (!merchantId) return res.status(401).json({ error: "Not signed in" });
+
     // 1. List and delete all storage files for this merchant
     const listRes = await fetch(
       `${supabaseUrl}/storage/v1/object/list/product-images/${merchantId}`,
