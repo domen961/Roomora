@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-// Server proxy to OpenAI's image-edit endpoint (gpt-image-1). Takes the room photo + product
+// Server proxy to OpenAI's image-edit endpoint. Takes the room photo + product
 // reference images (as data URLs) plus a prompt, forwards them as multipart to OpenAI, and
 // returns the edited image as a data URL. Keeps OPENAI_API_KEY server-side (never in the client).
 
@@ -8,6 +8,8 @@ export const config = {
   api: { bodyParser: { sizeLimit: "20mb" }, responseLimit: false },
   maxDuration: 60,   // gpt-image-1 edits can take 20-40s; default 10s would time out (60 = Hobby max)
 };
+
+const PLACEMENT_MODEL = "gpt-image-2.6-sunburst";
 
 function dataUrlToBlob(dataUrl: string): { blob: Blob; ext: string } | null {
   const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
@@ -25,17 +27,24 @@ export default async function handler(req: any, res: any) {
   const key = process.env.OPENAI_API_KEY?.trim();
   if (!key) return res.status(500).json({ error: "OPENAI_API_KEY not set" });
 
-  const { prompt, images, size, quality } = req.body as { prompt: string; images: string[]; size?: string; quality?: string };
+  const { prompt, images, size, quality, model, markup } = req.body as {
+    prompt: string; images: string[]; size?: string; quality?: string; model?: string; markup?: string;
+  };
   if (!prompt || !Array.isArray(images) || images.length === 0)
     return res.status(400).json({ error: "Missing prompt or images" });
   const q = ["low", "medium", "high"].includes(String(quality)) ? String(quality) : "medium";
 
   try {
     const form = new FormData();
-    form.append("model", "gpt-image-2");
+    const isPlacement = model === PLACEMENT_MODEL;
+    form.append("model", isPlacement ? PLACEMENT_MODEL : "gpt-image-2");
+    if (isPlacement) form.append("complexity", "low");   // OpenAI: suits focused edits, fewer unwanted changes
     form.append("prompt", prompt);
     form.append("size", size || "auto");
     form.append("quality", q);               // low | medium | high (client-overridable; default medium)
+    // Transparent drawing over the first image, showing where the product goes (2.5/2.6 only).
+    const guide = isPlacement && markup ? dataUrlToBlob(markup) : null;
+    if (guide) form.append("markup", guide.blob, "guide.png");
     images.forEach((dataUrl, i) => {
       const conv = dataUrlToBlob(dataUrl);
       if (conv) form.append("image[]", conv.blob, `image_${i}.${conv.ext}`);

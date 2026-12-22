@@ -1,5 +1,6 @@
-// All image generation runs on OpenAI gpt-image-2 (server proxy /api/openai-image). Gemini was
+// All image generation runs on OpenAI (server proxy /api/openai-image). Gemini was
 // fully removed — no client-exposed key, no Google dependency.
+import { computePlacement, drawPlacementGuide, type PlacementSpot } from "./placementGuide";
 
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -204,11 +205,14 @@ async function prepareProductImage(src: string, maxW: number, maxH: number, qual
 /** Calls the OpenAI image-edit proxy (gpt-image-2). Returns a data URL. */
 type ImageQuality = "low" | "medium" | "high";
 
-async function callOpenAIImage(promptText: string, images: string[], size: string, quality: ImageQuality): Promise<string> {
+async function callOpenAIImage(
+  promptText: string, images: string[], size: string, quality: ImageQuality,
+  extra: { model?: string; markup?: string } = {},
+): Promise<string> {
   const res = await fetch("/api/openai-image", {
     method:  "POST",
     headers: { "Content-Type": "application/json" },
-    body:    JSON.stringify({ prompt: promptText, images, size, quality }),
+    body:    JSON.stringify({ prompt: promptText, images, size, quality, ...extra }),
   });
   if (!res.ok) {
     const t = await res.text().catch(() => "");
@@ -223,8 +227,68 @@ async function callOpenAIImage(promptText: string, images: string[], size: strin
  * Single-image edit: one prompt + ordered images (room first, then product references).
  * Default quality "low" ≈ 27s (the fast preview); "high" is the on-demand HD render.
  */
-async function generateImage(promptText: string, images: string[], size: string, quality: ImageQuality = "low"): Promise<string> {
-  return callOpenAIImage(promptText, images, size, quality);
+async function generateImage(
+  promptText: string, images: string[], size: string, quality: ImageQuality = "low",
+  extra?: { model?: string; markup?: string },
+): Promise<string> {
+  return callOpenAIImage(promptText, images, size, quality, extra);
+}
+
+/** Model for putting a product into a room. The server only accepts models it knows. */
+const PLACEMENT_MODEL = "gpt-image-2.6-sunburst";
+const RENDER_LONG_SIDE = 1536;
+
+/** Output size with the photo's proportions; the API needs multiples of 16. */
+function renderSize(w: number, h: number): string {
+  const k = RENDER_LONG_SIDE / Math.max(w, h);
+  const snap = (n: number) => Math.max(16, Math.round((n * k) / 16) * 16);
+  return `${snap(w)}x${snap(h)}`;
+}
+
+// Table positions of recent photos, so trying again (or another table) keeps the same spot.
+const knownSpots = new Map<string, PlacementSpot>();
+
+async function findTableSpot(roomResized: string): Promise<PlacementSpot | null> {
+  const known = knownSpots.get(roomResized);
+  if (known) return known;
+  const room = await loadImage(roomResized);
+  const sent = await loadImage(await resizeImage(roomResized, 1536, 1536, 0.9));
+  const res = await fetch("/api/claude-place", {
+    method:  "POST",
+    headers: { "Content-Type": "application/json" },
+    body:    JSON.stringify({ imageDataUrl: sent.src, width: sent.width, height: sent.height }),
+  });
+  const found = res.ok ? (await res.json()) as PlacementSpot | null : null;
+  if (!found) return null;
+  // Positions come back in pixels of the photo that was sent; convert to the full-size one.
+  const k = room.width / sent.width;
+  const up = (p: { x: number; y: number }) => ({ x: p.x * k, y: p.y * k });
+  const spot: PlacementSpot = {
+    floor_visible: found.floor_visible,
+    spot: up(found.spot), edge_start: up(found.edge_start), edge_end: up(found.edge_end),
+    refs: found.refs.map((r) => ({ ...r, base: up(r.base), top: up(r.top) })),
+  };
+  if (knownSpots.size >= 3) knownSpots.delete(knownSpots.keys().next().value!);
+  knownSpots.set(roomResized, spot);
+  return spot;
+}
+
+/** Draws where a table goes, or returns null when the room couldn't be measured well enough. */
+async function buildTableGuide(roomResized: string, dims?: ProductDimensions): Promise<string | null> {
+  if (!dims?.length_cm || !dims.width_cm || !dims.height_cm) return null;
+  try {
+    const spot = await findTableSpot(roomResized);
+    if (!spot) return null;
+    const room = await loadImage(roomResized);
+    const box = computePlacement(spot, room.width, room.height, {
+      lengthCm: Math.max(dims.length_cm, dims.width_cm),
+      widthCm:  Math.min(dims.length_cm, dims.width_cm),
+      heightCm: dims.height_cm,
+    });
+    return box ? drawPlacementGuide(box, room.width, room.height) : null;
+  } catch {
+    return null;
+  }
 }
 
 export type RefineMode = "straighten" | "floor" | "hd";
@@ -843,7 +907,7 @@ export async function placeInRoom(
   // ── Room measurement (scale) + product prep, in parallel ─────────────────────
   const isSofa = eraseLabel === "sofa";
 
-  const [measurement, productResized] = await Promise.all([
+  const [measurement, productResized, guide] = await Promise.all([
     measureRoom(roomResized),
     (async () => {
       const urls = productImages.length > 0
@@ -851,6 +915,8 @@ export async function placeInRoom(
         : [];
       return Promise.all(urls.map((img) => prepareProductImage(img, 1024, 1024, 0.92)));
     })(),
+    // Tables: decide the exact position, angle and size here instead of leaving it to the model.
+    eraseLabel === "table" ? buildTableGuide(roomResized, dimensions) : Promise.resolve(null),
   ]);
 
   const scaleNote = buildScaleNote(measurement, dimensions, category ?? eraseLabel);
@@ -873,31 +939,42 @@ export async function placeInRoom(
     : "";
   const refCount = (persp ? 1 : 0) + (front ? 1 : 0);
 
+  console.log(`[Furora] table position guide: ${guide ? "yes" : "no"}`);
+
+  const positionText = guide
+    ? `If the room already has a ${eraseLabel}, erase it completely and restore the floor and furniture behind it. Then place the ${productLabel} exactly where the outline drawn over the first image shows. The RED outline is the rectangle its top surface fills, at its real height; the BLUE outline is the area of floor directly below it. The top touches all four sides of the red outline, its long side runs along the long sides of the outline, and its base stands centered inside the blue outline. Position, angle and size are measured and final: do not move, rotate, enlarge or shrink it. The coloured lines are instructions only: none of them may be visible in the finished photo.`
+    : `Replace the existing ${eraseLabel} in the room with the ${productLabel}. Erase the old ${eraseLabel} completely${sectionalClause} and place the ${productLabel} in the same spot — against the same wall, centered on the footprint the old ${eraseLabel} occupied. ORIENTATION: rotate it to match the old ${eraseLabel} exactly — its back flush and parallel to the wall behind it, squared to the room so it runs parallel to that wall and perpendicular to the side walls, aligned with the floorboards and the floor/wall lines. Do NOT angle or twist it out into the room.`;
+  const sizeText = guide ? "" : `${dimNote}${scaleNote}`;
+
   const promptText =
     `You are editing the FIRST image, a photo of a real room.` +
     (refCount ? ` The other ${refCount === 1 ? "image is a reference photo" : "images are reference photos"} of a ${productLabel} to place into that room.` : ``) + `\n\n` +
-    `Replace the existing ${eraseLabel} in the room with the ${productLabel}. Erase the old ${eraseLabel} completely${sectionalClause} and place the ${productLabel} in the same spot — against the same wall, centered on the footprint the old ${eraseLabel} occupied. ORIENTATION: rotate it to match the old ${eraseLabel} exactly — its back flush and parallel to the wall behind it, squared to the room so it runs parallel to that wall and perpendicular to the side walls, aligned with the floorboards and the floor/wall lines. Do NOT angle or twist it out into the room.` +
+    positionText +
     (productDescription ? ` (${productDescription})` : ``) +
     (refCount ? ` Use the reference photo(s) ONLY for the ${productLabel}'s appearance — its material, colour, shape and proportions; ignore their background, lighting and camera angle.` : ``) + `\n\n` +
-    `CRITICAL: keep the original room photo EXACTLY as it is otherwise — the SAME camera angle, perspective and framing, the SAME flooring (identical wood-plank/tile DIRECTION, pattern and joints — do not rotate, re-lay or re-render the floor; where you remove the old ${eraseLabel}, fill with floor that continues the existing planks in the same direction), and every other object (walls, window, curtains, artwork, rug, tables, lamps, lighting and shadows). Keep ${otherTypes} untouched.${keepSofaClause} The output must look like the same photograph, pixel-perfect, with only the ${eraseLabel} swapped. Do NOT re-render, straighten, zoom or reframe.\n\n` +
-    `Place exactly ONE ${productLabel} with the same shape and configuration as the reference. STRUCTURE: assemble it correctly with its parts properly stacked and aligned exactly as in the reference — a top or surface must sit CENTERED, level and symmetric directly over its base, pedestal or legs (never shifted, tilted or offset to one side, never floating). Do not duplicate, extend, or reshape it into a larger/L-shaped/sectional arrangement even if the old ${eraseLabel} was bigger. If it is smaller than the old furniture, leave the extra as empty floor. Ground it flat on the floor with a soft contact shadow, matching the room's lighting.${dimNote}${scaleNote}\n\n` +
-    `PHOTOREALISM: the ${productLabel} must look like a REAL photograph taken in this room, not a 3D/CGI render or a flat cut-out. Reproduce true physical materials — real surface texture, grain and micro-detail (e.g. stone veining, brushed/glossy metal, wood grain, fabric weave), with natural reflections, highlights and soft shadows cast by the room's own light. Match the photographic sharpness, grain and colour temperature of the surrounding room so it blends seamlessly.`;
+    `CRITICAL: keep the original room photo as it is otherwise — the SAME camera angle, perspective and framing, the SAME flooring (identical wood-plank/tile DIRECTION, pattern and joints — do not rotate, re-lay or re-render the floor; where you remove the old ${eraseLabel}, fill with floor that continues the existing planks in the same direction), and every other object (walls, window, curtains, artwork, rug, tables, lamps). Keep ${otherTypes} untouched.${keepSofaClause} Do NOT straighten, zoom or reframe. The one thing that MUST change around the ${productLabel} is light: the floor, rug, walls and furniture near it have to show the shadows and reflections it really causes, as described under LIGHTING.\n\n` +
+    `Place exactly ONE ${productLabel} with the same shape and configuration as the reference. STRUCTURE: assemble it correctly with its parts properly stacked and aligned exactly as in the reference — a top or surface must sit CENTERED, level and symmetric directly over its base, pedestal or legs (never shifted, tilted or offset to one side, never floating). Do not duplicate, extend, or reshape it into a larger/L-shaped/sectional arrangement even if the old ${eraseLabel} was bigger. If it is smaller than the old furniture, leave the extra as empty floor. It stands with its full weight flat on the floor.${sizeText}\n\n` +
+    `LIGHTING: the result must look as if the ${productLabel} was physically standing in the room when this photo was taken — never like a cut-out pasted on top. First work out where the room's light comes from (windows, lamps, ceiling light), how strong and how warm or cool each source is, and which way existing objects cast their shadows. Then light the ${productLabel} with exactly that light: surfaces facing a source are brighter and take on its colour, surfaces facing away and undersides fall into shade. ` +
+    `It must cast shadows consistent with the other objects in the photo: a tight dark contact shadow where it touches the floor, a broader soft shadow spreading away from the light, and clearly darker floor underneath it. If the floor is glossy, show its faint blurred reflection there and let it block reflections of the window or lamps behind it. Nearby surfaces pick up a subtle tint of its colour. Remove the shadows and reflections of the old ${eraseLabel}.\n\n` +
+    `PHOTOREALISM: a REAL photograph, not a 3D/CGI render. Reproduce true physical materials — real surface texture, grain and micro-detail (e.g. stone veining, brushed/glossy metal, wood grain, fabric weave) with natural highlights and slight irregularities. Match this photo's own exposure, contrast, white balance, focus softness, lens character and sensor noise, so its edges are exactly as soft as those of the furniture beside it.`;
 
   const images = [roomResized, ...(persp ? [persp] : []), ...(front ? [front] : [])];
-  // "auto" makes gpt-image-2 match the INPUT aspect ratio (verified) — forcing a discrete size
-  // (e.g. 3:2) cropped/reframed non-matching inputs like 16:9. cropToRatio then trims to exact.
-  const size = "auto";
+  // Same proportions as the photo, so nothing is reframed. cropToRatio then trims to exact.
+  const size = renderSize(origW, origH);
+  const extra = { model: PLACEMENT_MODEL, ...(guide ? { markup: guide } : {}) };
 
   // Single call, with one retry if it no-ops (returns the room ~unchanged).
-  let raw = await generateImage(promptText, images, size);
+  let raw = await generateImage(promptText, images, size, "medium", extra);
   try {
     const diff = await imageMeanDiff(raw, roomResized);
-    console.log(`[Furora] combined(gpt-image-2): diff vs room = ${diff.toFixed(1)}`);
+    console.log(`[Furora] placement(${PLACEMENT_MODEL}): diff vs room = ${diff.toFixed(1)}`);
     if (diff < 8) {
       console.warn(`[Furora] combined looks like a no-op — retrying once`);
-      raw = await generateImage(promptText, images, size);
+      raw = await generateImage(promptText, images, size, "medium", extra);
     }
   } catch { /* diff is best-effort */ }
 
-  return cropToRatio(raw, origW, origH);
+  // Keep the rendered resolution even when the uploaded photo was smaller.
+  const keep = Math.max(1, RENDER_LONG_SIDE / Math.max(origW, origH));
+  return cropToRatio(raw, Math.round(origW * keep), Math.round(origH * keep));
 }
