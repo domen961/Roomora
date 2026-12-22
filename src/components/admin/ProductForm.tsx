@@ -424,7 +424,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
         </label>
         <div className="grid grid-cols-3 gap-2">
           {[
-            { label: "Length", value: lengthCm, set: setLengthCm, key: "length" },
+            { label: category === "table" ? "Length (closed)" : "Length", value: lengthCm, set: setLengthCm, key: "length" },
             { label: "Width",  value: widthCm,  set: setWidthCm,  key: "width"  },
             { label: "Height", value: heightCm, set: setHeightCm, key: "height" },
           ].map(({ label, value, set, key }) => {

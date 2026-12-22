@@ -273,6 +273,40 @@ async function findTableSpot(roomResized: string): Promise<PlacementSpot | null>
   return spot;
 }
 
+// Which photos show the table closed, remembered so trying again asks only once.
+const knownClosed = new Map<string, number[]>();
+
+/**
+ * Extendable tables are always shown closed, so photos of the extended table are left out.
+ * Returns the photos unchanged when they all show the same length or can't be judged.
+ */
+async function closedPhotosOnly(photos: string[]): Promise<string[]> {
+  if (photos.length < 2) return photos;
+  const cacheKey = photos.join("|");
+  let keep = knownClosed.get(cacheKey);
+  if (!keep) {
+    try {
+      const res = await fetch("/api/claude-closed", {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ images: photos }),
+      });
+      const found = res.ok ? (await res.json()) as { photos: Array<{ photo: number; state: string }> } | null : null;
+      if (!found) return photos;
+      const closed = found.photos.filter((p) => p.state === "closed").map((p) => p.photo - 1);
+      const extended = found.photos.some((p) => p.state === "extended");
+      keep = photos.map((_, i) => i).filter((i) => !extended || !closed.length || closed.includes(i));
+      if (knownClosed.size >= 5) knownClosed.delete(knownClosed.keys().next().value!);
+      knownClosed.set(cacheKey, keep);
+    } catch (err) {
+      console.warn("[Furora] closed/extended check failed:", err);
+      return photos;
+    }
+  }
+  console.log(`[Furora] product photos used: ${keep.map((i) => i + 1).join(", ")} of ${photos.length}`);
+  return photos.filter((_, i) => keep.includes(i));
+}
+
 /** Draws where a table goes, or returns null when the room couldn't be measured well enough. */
 async function buildTableGuide(roomResized: string, dims?: ProductDimensions): Promise<string | null> {
   if (!dims?.length_cm || !dims.width_cm || !dims.height_cm) return null;
@@ -806,7 +840,7 @@ Return ONLY valid JSON (no markdown fences, no extra text):
 Rules:
 - description: concrete visual details only, no marketing language
 - category: pick the single best match from the allowed values. Use "table" for any type of table (dining, coffee, side, console, extendable). Use "sofa" for sofas and sectional sofas. Use "chair" for chairs and armchairs. Never leave null — default to "other" if unsure.
-- dimensions: look hard — check spec tables, bullet lists, product descriptions. Polish patterns: "dł." = length, "szer." = width, "wys." = height, "głęb." = depth. Convert mm→cm. If a dimension has a range (e.g. 160–200 cm), use the base/smaller value. If only height is listed, still return it. Never leave all three null if any dimension data exists on the page.
+- dimensions: look hard — check spec tables, bullet lists, product descriptions. Polish patterns: "dł." = length, "szer." = width, "wys." = height, "głęb." = depth. Convert mm→cm. If a dimension has a range (e.g. 160–200 cm), use the base/smaller value. For an extendable table, length_cm is the CLOSED length without extension panels (e.g. "180/90 + 2x40 cm" → 180). If only height is listed, still return it. Never leave all three null if any dimension data exists on the page.
 - imageUrls: pick up to 5 best full-size product photos from the list below (prefer og:image or data-large_image sources; avoid thumbnails, avoid duplicate angles)
 ${structuredContext}
 
@@ -913,7 +947,8 @@ export async function placeInRoom(
       const urls = productImages.length > 0
         ? await Promise.all(productImages.slice(0, 2).map(toDataUrl))
         : [];
-      return Promise.all(urls.map((img) => prepareProductImage(img, 1024, 1024, 0.92)));
+      const prepared = await Promise.all(urls.map((img) => prepareProductImage(img, 1024, 1024, 0.92)));
+      return eraseLabel === "table" ? closedPhotosOnly(prepared) : prepared;
     })(),
     // Tables: decide the exact position, angle and size here instead of leaving it to the model.
     eraseLabel === "table" ? buildTableGuide(roomResized, dimensions) : Promise.resolve(null),
@@ -941,10 +976,10 @@ export async function placeInRoom(
 
   console.log(`[Furora] table position guide: ${guide ? "yes" : "no"}`);
 
-  const positionText = guide
+  const positionText = (guided: boolean) => guided
     ? `If a ${eraseLabel} already stands where the outline is, erase it completely, together with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. Place the ${productLabel} exactly where the outline drawn over the first image shows. The RED outline is the rectangle its top surface fills, at its real height; the BLUE outline is the area of floor directly below it. The top touches all four sides of the red outline, its long side runs along the long sides of the outline, and its base stands centered inside the blue outline. Position, angle and size are measured and final: do not move, rotate, enlarge or shrink it. The coloured lines are instructions only: none of them may be visible in the finished photo.`
     : `Replace the existing ${eraseLabel} in the room with the ${productLabel}. Erase the old ${eraseLabel} completely${sectionalClause} and place the ${productLabel} in the same spot — against the same wall, centered on the footprint the old ${eraseLabel} occupied. ORIENTATION: rotate it to match the old ${eraseLabel} exactly — its back flush and parallel to the wall behind it, squared to the room so it runs parallel to that wall and perpendicular to the side walls, aligned with the floorboards and the floor/wall lines. Do NOT angle or twist it out into the room.`;
-  const sizeText = guide ? "" : `${dimNote}${scaleNote}`;
+  const sizeText = (guided: boolean) => guided ? "" : `${dimNote}${scaleNote}`;
   // Customers want to see the product itself, so nothing from the old furniture moves onto it.
   const emptyText =
     `EMPTY: show the ${productLabel} clean and empty, as sold. Things that lay or stood directly on the ${eraseLabel} it replaces${isSofa ? " (cushions, blankets, clothes, bags)" : " (vases, cloths, phones, papers, dishes)"} disappear together with it: do not put them on the ${productLabel} or move them anywhere else. This applies ONLY to that one piece: every other piece of furniture keeps everything that is on it, exactly as in the photo${isSofa ? " — for example, a coffee table in front of the sofa keeps its flowers, cloth and small items" : ""}.` +
@@ -955,10 +990,14 @@ export async function placeInRoom(
     ? ` SHAPE: before drawing, count the sides, seats, back cushions and armrests of the ${productLabel} in the reference photo(s) and note where each one is. The result has exactly those: a straight sofa stays straight, an L-shape keeps exactly two sides and one corner. Never add a chaise, footstool or extra section at either end. The old sofa's shape and size say nothing about the new one: where the old one had a section that the ${productLabel} lacks, show bare floor and wall.`
     : "";
 
-  const promptText =
+  const closedText = eraseLabel === "table"
+    ? ` If this ${productLabel} can be extended, show it CLOSED, at its shortest: no inserted extension panels.`
+    : "";
+
+  const promptText = (guided: boolean) =>
     `You are editing the FIRST image, a photo of a real room.` +
     (refCount ? ` The other ${refCount === 1 ? "image is a reference photo" : "images are reference photos"} of a ${productLabel} to place into that room.` : ``) + `\n\n` +
-    positionText +
+    positionText(guided) +
     // The photo alone decides how the product looks: descriptions can name the wrong colour, or
     // the original one after the customer picked another. Text is used only without any photo.
     (refCount
@@ -966,7 +1005,7 @@ export async function placeInRoom(
       : productDescription ? ` (${productDescription})` : ``) + `\n\n` +
     `${emptyText}\n\n` +
     `CRITICAL: keep the original room photo as it is otherwise — the SAME camera angle, perspective and framing, the SAME flooring (identical wood-plank/tile DIRECTION, pattern and joints — do not rotate, re-lay or re-render the floor; where you remove the old ${eraseLabel}, fill with floor that continues the existing planks in the same direction), and every other object (walls, window, curtains, artwork, rug, tables, lamps). Keep ${otherTypes} untouched.${keepSofaClause} Do NOT straighten, zoom or reframe. The one thing that MUST change around the ${productLabel} is light: the floor, rug, walls and furniture near it have to show the shadows and reflections it really causes, as described under LIGHTING.\n\n` +
-    `Place exactly ONE ${productLabel} with the same shape and configuration as the reference. STRUCTURE: assemble it correctly with its parts properly stacked and aligned exactly as in the reference — a top or surface must sit CENTERED, level and symmetric directly over its base, pedestal or legs (never shifted, tilted or offset to one side, never floating). Do not duplicate, extend, or reshape it into a larger/L-shaped/sectional arrangement even if the old ${eraseLabel} was bigger. If it is smaller than the old furniture, leave the extra as empty floor. It stands with its full weight flat on the floor.${shapeText}${sizeText}\n\n` +
+    `Place exactly ONE ${productLabel} with the same shape and configuration as the reference. STRUCTURE: assemble it correctly with its parts properly stacked and aligned exactly as in the reference — a top or surface must sit CENTERED, level and symmetric directly over its base, pedestal or legs (never shifted, tilted or offset to one side, never floating). Do not duplicate, extend, or reshape it into a larger/L-shaped/sectional arrangement even if the old ${eraseLabel} was bigger. If it is smaller than the old furniture, leave the extra as empty floor. It stands with its full weight flat on the floor.${shapeText}${closedText}${sizeText(guided)}\n\n` +
     `LIGHTING: the result must look as if the ${productLabel} was physically standing in the room when this photo was taken — never like a cut-out pasted on top. First work out where the room's light comes from (windows, lamps, ceiling light), how strong and how warm or cool each source is, and which way existing objects cast their shadows. Then light the ${productLabel} with exactly that light: surfaces facing a source are brighter and take on its colour, surfaces facing away and undersides fall into shade. ` +
     `It must cast shadows consistent with the other objects in the photo: a tight dark contact shadow where it touches the floor, a broader soft shadow spreading away from the light, and clearly darker floor underneath it. If the floor is glossy, show its faint blurred reflection there and let it block reflections of the window or lamps behind it. Nearby surfaces pick up a subtle tint of its colour. Remove the shadows and reflections of the old ${eraseLabel}.\n\n` +
     `PHOTOREALISM: a REAL photograph, not a 3D/CGI render. Reproduce true physical materials — real surface texture, grain and micro-detail (e.g. stone veining, brushed/glossy metal, wood grain, fabric weave) with natural highlights and slight irregularities. Match this photo's own exposure, contrast, white balance, focus softness, lens character and sensor noise, so its edges are exactly as soft as those of the furniture beside it.`;
@@ -974,16 +1013,29 @@ export async function placeInRoom(
   const images = [roomResized, ...(persp ? [persp] : []), ...(front ? [front] : [])];
   // Same proportions as the photo, so nothing is reframed. cropToRatio then trims to exact.
   const size = renderSize(origW, origH);
-  const extra = { model: PLACEMENT_MODEL, ...(guide ? { markup: guide } : {}) };
+
+  // OpenAI now and then answers "No actionable edit annotations were found" to a perfectly good
+  // outline. Try once more, then place without it: a less exact picture beats an error.
+  const render = async (): Promise<string> => {
+    for (let attempt = 1; guide && attempt <= 2; attempt++) {
+      try {
+        return await generateImage(promptText(true), images, size, "medium", { model: PLACEMENT_MODEL, markup: guide });
+      } catch (err) {
+        if (!/edit annotations/i.test(String(err))) throw err;
+        console.warn(`[Furora] outline not recognised (attempt ${attempt})`);
+      }
+    }
+    return generateImage(promptText(false), images, size, "medium", { model: PLACEMENT_MODEL });
+  };
 
   // Single call, with one retry if it no-ops (returns the room ~unchanged).
-  let raw = await generateImage(promptText, images, size, "medium", extra);
+  let raw = await render();
   try {
     const diff = await imageMeanDiff(raw, roomResized);
     console.log(`[Furora] placement(${PLACEMENT_MODEL}): diff vs room = ${diff.toFixed(1)}`);
     if (diff < 8) {
       console.warn(`[Furora] combined looks like a no-op — retrying once`);
-      raw = await generateImage(promptText, images, size, "medium", extra);
+      raw = await render();
     }
   } catch { /* diff is best-effort */ }
 
