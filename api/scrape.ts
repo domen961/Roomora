@@ -69,7 +69,9 @@ export default async function handler(req: any, res: any) {
           res.status(200).json({ data: base64, mimeType: mimeType.split(";")[0] });
         } else {
           const html = await response.text();
-          res.status(200).json({ html: html.slice(0, 120_000) });
+          // Shop pages are often 600,000+ characters with the product near the end, so don't cut
+          // them short. Vercel allows 4.5 MB per response.
+          res.status(200).json({ html: html.slice(0, 3_000_000) });
         }
         return;
       }

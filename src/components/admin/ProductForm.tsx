@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { saveProduct, updateProduct } from "@/lib/db";
 import type { Product, FurnitureCategory } from "@/lib/products";
 import { FURNITURE_CATEGORIES } from "@/lib/products";
-import { extractProductData, extractProductDataFromHtml } from "@/lib/gemini";
+import { extractProductData, extractProductDataFromHtml } from "@/lib/productReader";
 
 interface Props {
   merchantId:      string;
@@ -30,6 +30,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
   const [importUrl,       setImportUrl]       = useState("");
   const [importing,       setImporting]       = useState(false);
   const [importError,     setImportError]     = useState("");
+  const [importChecks,    setImportChecks]    = useState<string[]>([]);
   const [extractedImages, setExtractedImages] = useState<string[]>([]);
   const [addingImageIdx,  setAddingImageIdx]  = useState<number | null>(null);
   // Paste-HTML fallback (for Cloudflare-protected sites the server can't fetch)
@@ -65,6 +66,10 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
     if (extracted.width_cm)    setWidthCm(String(extracted.width_cm));
     if (extracted.height_cm)   setHeightCm(String(extracted.height_cm));
     if (extracted.imageUrls.length) setExtractedImages(extracted.imageUrls);
+    setImportChecks([
+      ...(extracted.withdrawn ? ["The shop page says this product is no longer sold."] : []),
+      ...extracted.checks,
+    ]);
   };
 
   const isEmptyExtract = (d: Awaited<ReturnType<typeof extractProductData>>) =>
@@ -74,6 +79,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
     if (!importUrl.trim() || importing) return;
     setImporting(true);
     setImportError("");
+    setImportChecks([]);
     setExtractedImages([]);
     try {
       const data = await extractProductData(importUrl.trim());
@@ -101,10 +107,11 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
     if (!pastedHtml.trim() || parsingHtml) return;
     setParsingHtml(true);
     setImportError("");
+    setImportChecks([]);
     setExtractedImages([]);
     try {
       const base = importUrl.trim() || "https://example.com";
-      const data = await extractProductDataFromHtml(pastedHtml.slice(0, 500_000), base);
+      const data = await extractProductDataFromHtml(pastedHtml.slice(0, 3_000_000), base);
       if (isEmptyExtract(data)) {
         setImportError("Couldn't find product details in the pasted source. Make sure you copied the whole page (Ctrl+U → Ctrl+A → Ctrl+C), or fill in the details by hand.");
         return;
@@ -280,6 +287,14 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
         </div>
         {importError && (
           <p className="text-xs text-destructive">{importError}</p>
+        )}
+        {importChecks.length > 0 && (
+          <div className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-amber-500/90">
+            <p className="font-medium">Imported. Please check:</p>
+            <ul className="mt-1 list-disc pl-4 leading-relaxed">
+              {importChecks.map((check) => <li key={check}>{check}</li>)}
+            </ul>
+          </div>
         )}
 
         {showPaste && (
