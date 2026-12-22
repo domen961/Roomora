@@ -3,6 +3,10 @@
 // Finds where a new table should stand in a room photo, plus objects of known height that
 // placementGuide.ts uses to work out the camera. Claude is accurate with pixel positions of the
 // image it sees, not percentages, so the client sends the photo at most 1536px (never resized).
+//
+// With { photos } instead, it tells which product photos show an extendable table closed. Shops
+// mix photos of the closed and the extended table; sending both to the image model makes it draw
+// a random length in between. (Same file because Vercel's Hobby plan allows 12 functions.)
 
 export const config = {
   api: { bodyParser: { sizeLimit: "10mb" } },
@@ -36,19 +40,87 @@ const schema = {
   additionalProperties: false,
 };
 
+const closedSchema = {
+  type: "object",
+  properties: {
+    photos: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { photo: { type: "integer" }, state: { type: "string", enum: ["closed", "extended", "unclear"] } },
+        required: ["photo", "state"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["photos"],
+  additionalProperties: false,
+};
+
+const closedPrompt = (count: number) => `These ${count} photos show the same table. Some tables extend: the top slides apart and extra panels go in the gap. For each photo say whether the table is "closed" (its shortest form) or "extended" (longer, with one or more inserted panels, or with the top pulled apart).
+
+Look at the seams across the top: a closed extendable table usually has one seam in the middle or none; an extended one has two or more seams with a panel between them. Also compare how long the top is relative to the base, allowing for the camera angle. If the table is the same length in every photo, mark every photo "closed". Use "unclear" only if the top cannot be judged, for example in a close-up.`;
+
+const parseImage = (dataUrl: unknown) => String(dataUrl ?? "").match(/^data:([^;]+);base64,(.+)$/);
+const imageBlock = (m: RegExpMatchArray) =>
+  ({ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } });
+
+/** Asks Claude for an answer in the given shape. Null when it fails; the client copes with that. */
+async function ask(key: string, name: string, effort: string, answer: object, content: object[]) {
+  try {
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({
+        model:         "claude-sonnet-5-6",
+        max_tokens:    8000,   // includes the model's thinking
+        output_config: { effort, format: { type: "json_schema", schema: answer } },
+        messages: [{ role: "user", content }],
+      }),
+    });
+    if (!response.ok) {
+      console.error(`${name} API error:`, response.status, (await response.text()).slice(0, 600));
+      return null;
+    }
+    const data = await response.json() as any;
+    if (data?.stop_reason !== "end_turn") {
+      console.error(`${name} stopped early:`, data?.stop_reason);
+      return null;
+    }
+    const parsed = JSON.parse((data.content ?? []).find((b: any) => b.type === "text")?.text ?? "");
+    console.log(`${name} result:`, JSON.stringify(parsed), "usage:", JSON.stringify(data.usage));
+    return parsed;
+  } catch (err) {
+    console.error(`${name} error:`, err);
+    return null;
+  }
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method !== "POST") return res.status(405).end();
   let from = "";
   try { from = new URL(String(req.headers.origin || req.headers.referer || "")).host.toLowerCase(); } catch { /* no valid origin */ }
   if (!from || from !== String(req.headers.host || "").toLowerCase()) return res.status(403).json({ error: "forbidden" });
 
-  const { imageDataUrl, width, height } = req.body as { imageDataUrl: string; width: number; height: number };
-  const match = imageDataUrl?.match(/^data:([^;]+);base64,(.+)$/);
-  if (!match || !Number.isInteger(width) || !Number.isInteger(height))
-    return res.status(400).json({ error: "Missing or invalid image" });
-
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   if (!key) return res.status(500).json({ error: "ANTHROPIC_API_KEY not set" });
+
+  const { imageDataUrl, width, height, photos } = req.body as
+    { imageDataUrl?: string; width?: number; height?: number; photos?: string[] };
+
+  if (photos) {
+    const images = Array.isArray(photos) ? photos.map(parseImage).filter((m) => m !== null) : [];
+    if (images.length < 2 || images.length > 4 || images.length !== photos.length)
+      return res.status(400).json({ error: "Expected 2 to 4 photos" });
+    return res.json(await ask(key, "claude-closed", "low", closedSchema, [
+      ...images.flatMap((m, i) => [{ type: "text", text: `Photo ${i + 1}:` }, imageBlock(m)]),
+      { type: "text", text: closedPrompt(images.length) },
+    ]));
+  }
+
+  const match = parseImage(imageDataUrl);
+  if (!match || !Number.isInteger(width) || !Number.isInteger(height))
+    return res.status(400).json({ error: "Missing or invalid image" });
 
   const prompt = `This room photo is ${width}x${height} pixels. A new table will be placed in it. Return every position as pixel coordinates of this image (x to the right, y down, origin top-left).
 
@@ -57,38 +129,5 @@ export default async function handler(req: any, res: any) {
 - edge_start, edge_end: two points ON THE FLOOR, as far apart as you can see clearly, along one straight line that the table's LONG side should run parallel to. Use the feet along the long side of the existing table if it is fully visible. Otherwise use the line where the front of the sofa section, or the wall, that most directly faces the camera meets the floor.
 - refs: 2 to 5 upright objects whose real height you know well and whose bottom touches the floor in clear view. For each: height_cm, base = the point where one vertical edge meets the floor, top = the top of that SAME vertical edge, directly above base in reality. Good choices: door frame about 205, table leg to table top about 75 (coffee table about 45), sofa armrest about 60, kitchen counter about 90, floor-standing speaker about 100. Pick objects at different distances from the camera. Leave out anything whose base is hidden or whose height you would be guessing.`;
 
-  try {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({
-        model:         "claude-sonnet-5-6",
-        max_tokens:    8000,   // includes the model's thinking
-        output_config: { effort: "medium", format: { type: "json_schema", schema } },
-        messages: [{
-          role: "user",
-          content: [
-            { type: "image", source: { type: "base64", media_type: match[1], data: match[2] } },
-            { type: "text", text: prompt },
-          ],
-        }],
-      }),
-    });
-    if (!response.ok) {
-      console.error("claude-place API error:", response.status, (await response.text()).slice(0, 600));
-      return res.json(null);  // the client then places the table without a guide
-    }
-    const data = await response.json() as any;
-    if (data?.stop_reason !== "end_turn") {
-      console.error("claude-place stopped early:", data?.stop_reason);
-      return res.json(null);
-    }
-    const text = (data.content ?? []).find((b: any) => b.type === "text")?.text ?? "";
-    const parsed = JSON.parse(text);
-    console.log("claude-place result:", JSON.stringify(parsed), "usage:", JSON.stringify(data.usage));
-    return res.json(parsed);
-  } catch (err) {
-    console.error("claude-place error:", err);
-    return res.json(null);
-  }
+  return res.json(await ask(key, "claude-place", "medium", schema, [imageBlock(match), { type: "text", text: prompt }]));
 }

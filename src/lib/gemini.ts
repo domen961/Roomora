@@ -286,10 +286,10 @@ async function closedPhotosOnly(photos: string[]): Promise<string[]> {
   let keep = knownClosed.get(cacheKey);
   if (!keep) {
     try {
-      const res = await fetch("/api/claude-closed", {
+      const res = await fetch("/api/claude-place", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ images: photos }),
+        body:    JSON.stringify({ photos }),
       });
       const found = res.ok ? (await res.json()) as { photos: Array<{ photo: number; state: string }> } | null : null;
       if (!found) return photos;
