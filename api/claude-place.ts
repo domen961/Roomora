@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-// Finds where a new table should stand in a room photo, plus objects of known height that
+// Finds where a new table or chair should stand in a room photo, plus objects of known height that
 // placementGuide.ts uses to work out the camera. Claude is accurate with pixel positions of the
 // image it sees, not percentages, so the client sends the photo at most 1536px (never resized).
 //
@@ -105,8 +105,8 @@ export default async function handler(req: any, res: any) {
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   if (!key) return res.status(500).json({ error: "ANTHROPIC_API_KEY not set" });
 
-  const { imageDataUrl, width, height, photos } = req.body as
-    { imageDataUrl?: string; width?: number; height?: number; photos?: string[] };
+  const { imageDataUrl, width, height, photos, kind } = req.body as
+    { imageDataUrl?: string; width?: number; height?: number; photos?: string[]; kind?: string };
 
   if (photos) {
     const images = Array.isArray(photos) ? photos.map(parseImage).filter((m) => m !== null) : [];
@@ -122,11 +122,16 @@ export default async function handler(req: any, res: any) {
   if (!match || !Number.isInteger(width) || !Number.isInteger(height))
     return res.status(400).json({ error: "Missing or invalid image" });
 
-  const prompt = `This room photo is ${width}x${height} pixels. A new table will be placed in it. Return every position as pixel coordinates of this image (x to the right, y down, origin top-left).
+  const item = kind === "chair" ? "chair" : "table";
+  const spotText = item === "chair"
+    ? "the point ON THE FLOOR directly under the centre of the new chair, which is shown standing free as the subject of the photo. Use the middle of the open floor area nearest to the centre of the photo, in front of any sofa or bed. Keep about 60 cm of clear floor between the new chair and all other furniture where the room allows, and never choose a spot where something nearer to the camera would hide it. Only if an existing full-size chair already stands free in the middle of the room, use the floor point under its centre, because the new chair replaces it. Ignore chairs at a table, along a wall or near the edge of the photo, and children's chairs: they stay."
+    : "the point ON THE FLOOR directly under the centre of the new table. If an existing table is fully visible, use the floor point under its centre, because the new table replaces it. If there is no table, or it is cut off by the edge of the photo, use the middle of the largest open floor area, in front of any sofa or bed.";
+
+  const prompt = `This room photo is ${width}x${height} pixels. A new ${item} will be placed in it. Return every position as pixel coordinates of this image (x to the right, y down, origin top-left).
 
 - floor_visible: false if there is no usable open floor in the photo.
-- spot: the point ON THE FLOOR directly under the centre of the new table. If an existing table is fully visible, use the floor point under its centre, because the new table replaces it. If there is no table, or it is cut off by the edge of the photo, use the middle of the largest open floor area, in front of any sofa or bed.
-- edge_start, edge_end: two points ON THE FLOOR, as far apart as you can see clearly, along one straight line that the table's LONG side should run parallel to. Use the feet along the long side of the existing table if it is fully visible. Otherwise use the line where the front of the sofa section, or the wall, that most directly faces the camera meets the floor.
+- spot: ${spotText}
+- edge_start, edge_end: two points ON THE FLOOR, as far apart as you can see clearly, along one straight line that ${item === "chair" ? "shows how the room is oriented. Use the line" : "the table's LONG side should run parallel to. Use the feet along the long side of the existing table if it is fully visible. Otherwise use the line"} where the front of the sofa section, or the wall, that most directly faces the camera meets the floor.
 - refs: 2 to 5 upright objects whose real height you know well and whose bottom touches the floor in clear view. For each: height_cm, base = the point where one vertical edge meets the floor, top = the top of that SAME vertical edge, directly above base in reality. Good choices: door frame about 205, table leg to table top about 75 (coffee table about 45), sofa armrest about 60, kitchen counter about 90, floor-standing speaker about 100. Pick objects at different distances from the camera. Leave out anything whose base is hidden or whose height you would be guessing.`;
 
   return res.json(await ask(key, "claude-place", "medium", schema, [imageBlock(match), { type: "text", text: prompt }]));

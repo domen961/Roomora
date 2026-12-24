@@ -1,5 +1,5 @@
 /**
- * Works out exactly where a table goes in a room photo, and draws it as a transparent overlay
+ * Works out exactly where a table or chair goes in a room photo, and draws it as a transparent overlay
  * ("markup") for the image model. The model otherwise picks the position, angle and size itself,
  * and picks differently on every run.
  *
@@ -22,7 +22,10 @@ export interface PlacementSpot {
 export interface Size { lengthCm: number; widthCm: number; heightCm: number }
 
 /** Corners in photo pixels, in the same order for both: around the tabletop / the floor. */
-export interface PlacementBox { top: Point[]; floor: Point[] }
+export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point] }
+
+/** How far a chair is turned away from the camera: front, one side and depth are all visible. */
+const CHAIR_TURN_DEG = 35;
 
 export interface Camera { tiltDeg: number; heightCm: number }
 
@@ -86,31 +89,56 @@ export function findCamera(refs: PlacementSpot["refs"], imageW: number, imageH: 
   return best;
 }
 
-/** Returns the table's outline in the photo, or null when the measurements don't make sense. */
+/**
+ * Returns the outline in the photo, or null when the measurements don't make sense. A table runs
+ * parallel to the measured edge; a chair is turned a little away from the camera, towards the
+ * wider side of the photo. For a chair, length is its width from side to side.
+ */
 export function computePlacement(
-  m: PlacementSpot, imageW: number, imageH: number, size: Size,
+  m: PlacementSpot, imageW: number, imageH: number, size: Size, kind: "table" | "chair" = "table",
 ): PlacementBox | null {
-  if (!m.floor_visible || !isPoint(m.spot) || !isPoint(m.edge_start) || !isPoint(m.edge_end)) return null;
+  if (!m.floor_visible || !isPoint(m.spot)) return null;
   const camera = findCamera(m.refs ?? [], imageW, imageH);
   if (!camera || camera.heightCm <= size.heightCm + 20) return null;
   const cam = lens(imageW, imageH, camera);
 
-  const a = cam.toFloor(m.edge_start), b = cam.toFloor(m.edge_end);
-  if (!a || !b) return null;
-  const span = Math.hypot(b.x - a.x, b.y - a.y);
-  if (span < 15) return null;
-  const ux = (b.x - a.x) / span, uy = (b.y - a.y) / span;
+  /** Direction of the long side on the floor (chair: side to side, with its front at +width). */
+  let along: (c: Point) => Point;
+  if (kind === "chair") {
+    const turn = ((m.spot.x <= imageW / 2 ? 1 : -1) * CHAIR_TURN_DEG * Math.PI) / 180;
+    along = (c) => {
+      const d = Math.hypot(c.x, c.y) || 1, tx = -c.x / d, ty = -c.y / d;   // towards the camera
+      const fx = tx * Math.cos(turn) - ty * Math.sin(turn), fy = tx * Math.sin(turn) + ty * Math.cos(turn);
+      return { x: fy, y: -fx };
+    };
+  } else {
+    if (!isPoint(m.edge_start) || !isPoint(m.edge_end)) return null;
+    const a = cam.toFloor(m.edge_start), b = cam.toFloor(m.edge_end);
+    if (!a || !b) return null;
+    const span = Math.hypot(b.x - a.x, b.y - a.y);
+    if (span < 15) return null;
+    along = () => ({ x: (b.x - a.x) / span, y: (b.y - a.y) / span });
+  }
 
   const boxAt = (spot: Point): PlacementBox | null => {
     const c = cam.toFloor(spot);
     if (!c) return null;
+    const { x: ux, y: uy } = along(c);
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
       const l = (i * size.lengthCm) / 2, w = (j * size.widthCm) / 2;
       return { x: c.x + ux * l - uy * w, y: c.y + uy * l + ux * w };
     });
     const top = corners.map((p) => cam.toPhoto(p, size.heightCm));
     const floor = corners.map((p) => cam.toPhoto(p, 0));
-    return [...top, ...floor].every(isPointOrNull) ? { top: top as Point[], floor: floor as Point[] } : null;
+    if (![...top, ...floor].every(isPointOrNull)) return null;
+    const box: PlacementBox = { top: top as Point[], floor: floor as Point[] };
+    if (kind === "chair") {
+      const ahead = (cm: number) => cam.toPhoto({ x: c.x - uy * cm, y: c.y + ux * cm }, 0);
+      const from = ahead(size.widthCm / 2), to = ahead(size.widthCm / 2 + 35);
+      if (!from || !to) return null;
+      box.front = [from, to];
+    }
+    return box;
   };
   const inside = (p: Point) => p.x >= 0 && p.x <= imageW && p.y >= 0 && p.y <= imageH;
 
@@ -120,7 +148,8 @@ export function computePlacement(
   for (const cornersNeeded of [4, 3]) {
     for (let k = 0; k <= 1; k += 0.1) {
       const box = boxAt({ x: m.spot.x + (middle.x - m.spot.x) * k, y: m.spot.y + (middle.y - m.spot.y) * k });
-      if (box && box.top.filter(inside).length >= cornersNeeded) return box;
+      if (box && box.top.filter(inside).length >= cornersNeeded &&
+          (kind === "table" || box.floor.filter(inside).length >= cornersNeeded)) return box;
     }
   }
   return null;
@@ -145,5 +174,17 @@ export function drawPlacementGuide(box: PlacementBox, imageW: number, imageH: nu
   };
   outline(box.top, "#ff0000");
   outline(box.floor, "#0066ff");
+  if (box.front) {
+    // Upright edges make the box readable as a volume; the arrow shows where the front points.
+    ctx.strokeStyle = "#ff0000";
+    box.top.forEach((p, i) => { ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(box.floor[i].x, box.floor[i].y); ctx.stroke(); });
+    const [from, to] = box.front, angle = Math.atan2(to.y - from.y, to.x - from.x), head = ctx.lineWidth * 5;
+    ctx.strokeStyle = "#00cc44";
+    ctx.lineWidth *= 1.6;
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y);
+    for (const side of [-0.5, 0.5]) { ctx.moveTo(to.x, to.y); ctx.lineTo(to.x - head * Math.cos(angle + side), to.y - head * Math.sin(angle + side)); }
+    ctx.stroke();
+  }
   return canvas.toDataURL("image/png");
 }
