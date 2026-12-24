@@ -3,11 +3,15 @@
 // { prompt } runs a text prompt through Claude Haiku and returns the raw text (expected to be
 // JSON); the product import in the admin uses it.
 //
-// { auto } adds a product from the shop page a visitor is on; see _auto-product.ts. It shares
-// this file because Vercel's Hobby plan allows 12 functions.
+// { photos } picks the main photo and extra angles of a product imported in the admin.
+//
+// { auto } adds a product from the shop page a visitor is on; see _auto-product.ts.
+//
+// They share this file because Vercel's Hobby plan allows 12 functions.
 
 import { askClaudeForJson, ClaudeError } from "./_claude.js";
 import { addAutoProduct } from "./_auto-product.js";
+import { choosePhotos } from "./_photos.js";
 
 export const config = {
   api: { bodyParser: { sizeLimit: "4mb" } },
@@ -18,7 +22,7 @@ export default async function handler(req: any, res: any) {
   if (req.method !== "POST") return res.status(405).end();
   { const _o=String(req.headers.origin||req.headers.referer||""); let _h=""; try{_h=new URL(_o).host.toLowerCase();}catch{} if(!_h||_h!==String(req.headers.host||"").toLowerCase()){res.status(403).json({error:"forbidden"});return;} }
 
-  const { prompt, auto } = (req.body ?? {}) as { prompt?: string; auto?: any };
+  const { prompt, auto, photos } = (req.body ?? {}) as { prompt?: string; auto?: any; photos?: any };
 
   if (auto) {
     try {
@@ -26,6 +30,15 @@ export default async function handler(req: any, res: any) {
       return res.status(status).json(body);
     } catch (err) {
       console.error("auto-product error:", err);
+      return res.status(500).json({ error: "failed" });
+    }
+  }
+
+  if (photos) {
+    try {
+      return res.json({ chosen: await choosePhotos(photos) });
+    } catch (err) {
+      console.error("photo choice error:", err);
       return res.status(500).json({ error: "failed" });
     }
   }

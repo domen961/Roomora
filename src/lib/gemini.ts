@@ -1,5 +1,6 @@
 // All image generation runs on OpenAI (server proxy /api/openai-image). Gemini was
 // fully removed — no client-exposed key, no Google dependency.
+import { MAX_PHOTOS, withoutCopies } from "./productPhotos";
 import { computePlacement, drawPlacementGuide, type PlacementSpot } from "./placementGuide";
 
 
@@ -731,10 +732,10 @@ export async function placeInRoom(
   const [measurement, productResized, guide] = await Promise.all([
     measureRoom(roomResized),
     (async () => {
-      const urls = productImages.length > 0
-        ? await Promise.all(productImages.slice(0, 2).map(toDataUrl))
-        : [];
-      const prepared = await Promise.all(urls.map((img) => prepareProductImage(img, 1024, 1024, 0.92)));
+      const urls = await withoutCopies(await Promise.all(productImages.slice(0, MAX_PHOTOS).map(toDataUrl)));
+      // The main photo sets the look; extra angles can be smaller.
+      const prepared = await Promise.all(urls.map((img, i) =>
+        i === 0 ? prepareProductImage(img, 1024, 1024, 0.92) : prepareProductImage(img, 768, 768, 0.9)));
       return eraseLabel === "table" ? closedPhotosOnly(prepared) : prepared;
     })(),
     // Tables: decide the exact position, angle and size here instead of leaving it to the model.
@@ -744,8 +745,6 @@ export async function placeInRoom(
   const scaleNote = buildScaleNote(measurement, dimensions, category ?? eraseLabel);
   console.log(`[Furora] scale: refs=${JSON.stringify(measurement?.visible_refs ?? null)} ·${scaleNote || " (none)"}`);
 
-  const persp = productResized[0] ?? null;
-  const front = productResized[1] ?? null;
 
   // ── SINGLE COMBINED EDIT — swap the furniture in the ORIGINAL room, keep the camera.
   // One prompt + ordered images (room first, then product references). Routed to the active
@@ -759,7 +758,7 @@ export async function placeInRoom(
   const keepSofaClause = !isSofa
     ? ` IMPORTANT — the room may already contain a sofa, couch, daybed or bed: it is NOT being replaced and MUST stay exactly where it is, fully visible and unchanged in the result. Place the ${productLabel} on open floor IN FRONT OF it — never on top of it, never against the wall behind it, and NEVER erase, shrink, hide or move the sofa/bed to make room. (You may move or remove small chairs only if the ${productLabel} would directly overlap them.)`
     : "";
-  const refCount = (persp ? 1 : 0) + (front ? 1 : 0);
+  const refCount = productResized.length;
 
   console.log(`[Furora] table position guide: ${guide ? "yes" : "no"}`);
 
@@ -783,7 +782,8 @@ export async function placeInRoom(
 
   const promptText = (guided: boolean) =>
     `You are editing the FIRST image, a photo of a real room.` +
-    (refCount ? ` The other ${refCount === 1 ? "image is a reference photo" : "images are reference photos"} of a ${productLabel} to place into that room.` : ``) + `\n\n` +
+    (refCount ? ` The other ${refCount === 1 ? "image is a reference photo" : "images are reference photos"} of a ${productLabel} to place into that room.` : ``) +
+    (refCount > 1 ? ` The second image is its main photo; the ones after it only show the same piece from other angles. Where they differ, follow the main photo.` : ``) + `\n\n` +
     positionText(guided) +
     // The photo alone decides how the product looks: descriptions can name the wrong colour, or
     // the original one after the customer picked another. Text is used only without any photo.
@@ -797,7 +797,7 @@ export async function placeInRoom(
     `It must cast shadows consistent with the other objects in the photo: a tight dark contact shadow where it touches the floor, a broader soft shadow spreading away from the light, and clearly darker floor underneath it. If the floor is glossy, show its faint blurred reflection there and let it block reflections of the window or lamps behind it. Nearby surfaces pick up a subtle tint of its colour. Remove the shadows and reflections of the old ${eraseLabel}.\n\n` +
     `PHOTOREALISM: a REAL photograph, not a 3D/CGI render. Reproduce true physical materials — real surface texture, grain and micro-detail (e.g. stone veining, brushed/glossy metal, wood grain, fabric weave) with natural highlights and slight irregularities. Match this photo's own exposure, contrast, white balance, focus softness, lens character and sensor noise, so its edges are exactly as soft as those of the furniture beside it.`;
 
-  const images = [roomResized, ...(persp ? [persp] : []), ...(front ? [front] : [])];
+  const images = [roomResized, ...productResized];
   // Same proportions as the photo, so nothing is reframed. cropToRatio then trims to exact.
   const size = renderSize(origW, origH);
 

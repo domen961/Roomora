@@ -19,7 +19,7 @@ export async function askClaudeForJson(content: any): Promise<string> {
     },
     body: JSON.stringify({
       model:      "claude-haiku-4-5",
-      max_tokens: 1024,
+      max_tokens: 2500,
       // System guard + assistant prefill "{" force a raw JSON object and prevent prose
       // refusals like "I cannot extract…" (which broke JSON.parse on the client).
       system:     "You output ONLY a raw JSON object. Never refuse, apologise, or add any prose or markdown. If the requested data is missing or the page is unusable, output {}.",

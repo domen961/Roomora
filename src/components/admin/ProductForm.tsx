@@ -1,13 +1,14 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  Loader2, CheckCircle, X, ImagePlus, Link, Plus, Sparkles, ArrowLeftRight,
+  Loader2, CheckCircle, X, ImagePlus, Link, Plus, Sparkles, Star,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { saveProduct, updateProduct } from "@/lib/db";
 import type { Product, FurnitureCategory } from "@/lib/products";
 import { FURNITURE_CATEGORIES } from "@/lib/products";
-import { extractProductData, extractProductDataFromHtml } from "@/lib/productReader";
+import { chooseProductPhotos, extractProductData, extractProductDataFromHtml } from "@/lib/productReader";
+import { MAX_PHOTOS, withoutCopies } from "@/lib/productPhotos";
 
 interface Props {
   merchantId:      string;
@@ -33,6 +34,9 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
   const [importChecks,    setImportChecks]    = useState<string[]>(initialProduct?.checks ?? []);
   const [extractedImages, setExtractedImages] = useState<string[]>([]);
   const [addingImageIdx,  setAddingImageIdx]  = useState<number | null>(null);
+  const [choosingPhotos,  setChoosingPhotos]  = useState(false);
+  // Page address of each photo taken from the page, by the photo's data
+  const [photoSources,    setPhotoSources]    = useState<Record<string, string>>({});
   // Paste-HTML fallback (for Cloudflare-protected sites the server can't fetch)
   const [showPaste,       setShowPaste]       = useState(false);
   const [pastedHtml,      setPastedHtml]      = useState("");
@@ -42,10 +46,15 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
   const [addingManualUrl,  setAddingManualUrl]  = useState(false);
   const [manualImageError, setManualImageError] = useState("");
 
-  // Photos — pre-filled with the first 2 images only (index 2+ are AI top views)
-  const [photos,    setPhotos]    = useState<string[]>(
-    (initialProduct?.images ?? []).slice(0, 2).filter(Boolean),
-  );
+  // Photos — the first one is the main photo, the rest are extra angles
+  const [photos,    setPhotos]    = useState<string[]>((initialProduct?.images ?? []).slice(0, MAX_PHOTOS));
+  useEffect(() => {
+    const stored = initialProduct?.images ?? [];
+    withoutCopies(stored).then((unique) => {
+      if (unique.length < stored.length)
+        setPhotos((prev) => prev.filter((src, i) => !stored.includes(src) || (unique.includes(src) && prev.indexOf(src) === i)));
+    });
+  }, [initialProduct]);
   const [photoDrag,   setPhotoDrag]   = useState(false);
   const [previewUrl,  setPreviewUrl]  = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -55,7 +64,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
   const [saveError, setSaveError] = useState("");
 
   const canSave = name.trim().length > 0 && photos.length > 0;
-  const isBusy  = importing || parsingHtml || saving || addingImageIdx !== null;
+  const isBusy  = importing || parsingHtml || saving || choosingPhotos || addingImageIdx !== null;
 
   // ── URL import ──────────────────────────────────────────────────────────────
   const applyExtracted = (extracted: Awaited<ReturnType<typeof extractProductData>>) => {
@@ -70,6 +79,35 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
       ...(extracted.withdrawn ? ["The shop page says this product is no longer sold."] : []),
       ...extracted.checks,
     ]);
+  };
+
+  /** Downloads a photo of the page through our server, or null if the shop blocks us. */
+  const downloadPhoto = async (url: string): Promise<string | null> => {
+    try {
+      const res = await fetch(`/api/scrape?url=${encodeURIComponent(url)}&type=image`);
+      if (!res.ok) return null;
+      const { data, mimeType } = await res.json();
+      return `data:${mimeType};base64,${data}`;
+    } catch {
+      return null;
+    }
+  };
+
+  /** Lets AI pick the main photo and extra angles, unless the merchant already has photos here. */
+  const fillPhotos = async (extracted: Awaited<ReturnType<typeof extractProductData>>, pageUrl: string) => {
+    if (photos.length || !extracted.imageUrls.length) return;
+    setChoosingPhotos(true);
+    try {
+      const urls  = await chooseProductPhotos(extracted, pageUrl);
+      const found = (await Promise.all(urls.map(downloadPhoto)))
+        .flatMap((src, i) => src ? [{ src, url: urls[i] }] : []);
+      // Without the chosen main photo an extra angle must not take its place unnoticed.
+      if (found[0]?.url !== urls[0]) return;
+      setPhotoSources((prev) => ({ ...prev, ...Object.fromEntries(found.map((f) => [f.src, f.url])) }));
+      setPhotos((prev) => prev.length ? prev : found.map((f) => f.src));
+    } finally {
+      setChoosingPhotos(false);
+    }
   };
 
   const isEmptyExtract = (d: Awaited<ReturnType<typeof extractProductData>>) =>
@@ -92,6 +130,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
       }
       applyExtracted(data);
       setShowPaste(false);
+      void fillPhotos(data, importUrl.trim());
     } catch (err) {
       setImportError(err instanceof Error ? err.message : String(err));
       setShowPaste(true);   // offer the paste-HTML fallback on any import failure
@@ -117,6 +156,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
         return;
       }
       applyExtracted(data);
+      void fillPhotos(data, base);
     } catch (err) {
       setImportError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -125,21 +165,12 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
   };
 
   const handleAddExtractedImage = async (url: string, idx: number) => {
-    if (photos.length >= 2 || addingImageIdx !== null) return;
+    if (photos.length >= MAX_PHOTOS || addingImageIdx !== null) return;
     setAddingImageIdx(idx);
-    try {
-      const proxyRes = await fetch(`/api/scrape?url=${encodeURIComponent(url)}&type=image`);
-      if (proxyRes.ok) {
-        const { data, mimeType } = await proxyRes.json();
-        setPhotos((prev) => [...prev, `data:${mimeType};base64,${data}`].slice(0, 2));
-      } else {
-        setPhotos((prev) => [...prev, url].slice(0, 2));
-      }
-    } catch {
-      setPhotos((prev) => [...prev, url].slice(0, 2));
-    } finally {
-      setAddingImageIdx(null);
-    }
+    const src = await downloadPhoto(url) ?? url;
+    setPhotoSources((prev) => ({ ...prev, [src]: url }));
+    setPhotos((prev) => [...new Set([...prev, src])].slice(0, MAX_PHOTOS));
+    setAddingImageIdx(null);
   };
 
   // Add a product photo from a pasted image URL (right-click a photo → Copy Image Address).
@@ -148,7 +179,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
   // upload, rather than storing a fragile raw-URL reference that could break the save.
   const handleAddImageByUrl = async () => {
     const url = manualImageUrl.trim();
-    if (!url || photos.length >= 2 || addingManualUrl) return;
+    if (!url || photos.length >= MAX_PHOTOS || addingManualUrl) return;
     setAddingManualUrl(true);
     setManualImageError("");
     try {
@@ -162,7 +193,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
         setManualImageError("That link isn't a direct image. Right-click the photo itself → Copy Image Address.");
         return;
       }
-      setPhotos((prev) => [...prev, `data:${mimeType};base64,${data}`].slice(0, 2));
+      setPhotos((prev) => [...new Set([...prev, `data:${mimeType};base64,${data}`])].slice(0, MAX_PHOTOS));
       setManualImageUrl("");
     } catch {
       setManualImageError("Couldn't fetch that image. Download it and upload instead.");
@@ -173,13 +204,13 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
 
   // ── Photo helpers ───────────────────────────────────────────────────────────
   const addPhotoFiles = (files: File[]) => {
-    const slots = 2 - photos.length;
+    const slots = MAX_PHOTOS - photos.length;
     if (slots <= 0) return;
     files.slice(0, slots).forEach((file) => {
       if (!file.type.startsWith("image/")) return;
       const reader = new FileReader();
       reader.onload = (e) => {
-        setPhotos((prev) => [...prev, e.target?.result as string].slice(0, 2));
+        setPhotos((prev) => [...new Set([...prev, e.target?.result as string])].slice(0, MAX_PHOTOS));
       };
       reader.readAsDataURL(file);
     });
@@ -191,12 +222,8 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
     addPhotoFiles(Array.from(e.dataTransfer.files));
   };
 
-  // Swap the perspective / front slots. gpt-image-2 synthesises the needed viewing angle at
-  // placement time, so no extra "top view" images are generated or stored.
-  const handleSwapPhotos = () => {
-    if (photos.length !== 2) return;
-    setPhotos([photos[1], photos[0]]);
-  };
+  const makeMain    = (i: number) => setPhotos((prev) => [prev[i], ...prev.filter((_, j) => j !== i)]);
+  const removePhoto = (i: number) => setPhotos((prev) => prev.filter((_, j) => j !== i));
 
   // ── Save ────────────────────────────────────────────────────────────────────
   const handleSave = async () => {
@@ -204,8 +231,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
     setSaving(true);
     setSaveError("");
     try {
-      const baseImages  = photos.filter(Boolean);
-      const finalImages = baseImages.slice(0, 2);
+      const finalImages = photos.slice(0, MAX_PHOTOS);
 
       const dims = {
         length_cm: lengthCm ? parseFloat(lengthCm) : null,
@@ -346,23 +372,22 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
         {extractedImages.length > 0 && (
           <div className="flex flex-col gap-2 mt-1">
             <p className="text-xs text-muted-foreground">
-              {extractedImages.length} photos found — click to add ({photos.length}/2 selected):
+              {extractedImages.length} photos found on the page. AI picks the main one; click others to add them as extra angles:
             </p>
             <div className="flex flex-wrap gap-2">
               {extractedImages.map((url, i) => {
-                const isSelected = photos.includes(url) ||
-                  photos.some(p => p.includes(url.split("/").pop()?.split("?")[0] ?? "___"));
+                const isSelected = photos.some((p) => p === url || photoSources[p] === url);
                 return (
                   <button
                     key={i}
                     onClick={() => !isSelected && handleAddExtractedImage(url, i)}
-                    disabled={isSelected || (photos.length >= 2 && !isSelected) || addingImageIdx !== null}
+                    disabled={isSelected || photos.length >= MAX_PHOTOS || choosingPhotos || addingImageIdx !== null}
                     title={isSelected ? "Already added" : "Click to add"}
                     className={cn(
                       "relative rounded-md overflow-hidden border-2 transition-all",
                       isSelected
                         ? "border-primary/70 opacity-50 cursor-default"
-                        : photos.length >= 2
+                        : photos.length >= MAX_PHOTOS
                           ? "border-border opacity-30 cursor-not-allowed"
                           : "border-border hover:border-primary/60 cursor-pointer",
                     )}
@@ -378,7 +403,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
                         <Loader2 className="h-4 w-4 animate-spin text-primary" />
                       </div>
                     )}
-                    {!isSelected && addingImageIdx !== i && photos.length < 2 && (
+                    {!isSelected && addingImageIdx !== i && photos.length < MAX_PHOTOS && (
                       <div className="absolute inset-0 bg-primary/10 opacity-0 hover:opacity-100 transition-opacity flex items-center justify-center">
                         <Plus className="h-5 w-5 text-primary" />
                       </div>
@@ -486,45 +511,85 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
 
       {/* ── Product photos ── */}
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <label className="text-xs uppercase tracking-widest text-muted-foreground">
-            Product photos
-          </label>
-          <span className="text-xs text-muted-foreground/60">
-            {photos.length}/2 — perspective · front
-          </span>
-        </div>
+        <label className="text-xs uppercase tracking-widest text-muted-foreground">
+          Main photo
+        </label>
 
         {photos.length > 0 ? (
-          <div className="flex gap-3">
-            {photos.map((src, i) => (
-              <div key={i} className="relative group">
-                <img
-                  src={src}
-                  alt={`Photo ${i + 1}`}
-                  onClick={() => setPreviewUrl(src)}
-                  className="h-24 w-24 rounded-md object-cover border border-border cursor-zoom-in"
-                />
-                <span className="absolute bottom-1 left-1 text-[10px] bg-background/80 text-muted-foreground px-1.5 py-0.5 rounded">
-                  {i === 0 ? "Perspective" : "Front"}
-                </span>
-                <button
-                  onClick={() => setPhotos((prev) => prev.filter((_, j) => j !== i))}
-                  className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full bg-destructive text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            ))}
-            {photos.length < 2 && (
+          <div className="flex flex-col gap-4">
+            <div className="relative self-start">
+              <img
+                src={photos[0]}
+                alt="Main photo"
+                onClick={() => setPreviewUrl(photos[0])}
+                className="h-48 w-48 rounded-md bg-white object-contain border border-border cursor-zoom-in"
+              />
               <button
-                onClick={() => photoInputRef.current?.click()}
-                className="h-24 w-24 rounded-md border-2 border-dashed border-border hover:border-primary/50 flex flex-col items-center justify-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
+                type="button"
+                onClick={() => removePhoto(0)}
+                aria-label="Remove main photo"
+                title="Remove"
+                className="absolute -top-2 -right-2 h-6 w-6 rounded-full bg-destructive text-white flex items-center justify-center"
               >
-                <ImagePlus className="h-5 w-5" />
-                <span className="text-xs">Add</span>
+                <X className="h-3.5 w-3.5" />
               </button>
-            )}
+            </div>
+            <p className="text-xs text-muted-foreground/70 -mt-2">
+              AI copies the product from this photo. It should show the whole product, in the size entered above.
+            </p>
+
+            <div className="flex flex-col gap-2">
+              <span className="text-xs uppercase tracking-widest text-muted-foreground">
+                Extra angles <span className="normal-case tracking-normal">(optional, up to {MAX_PHOTOS - 1})</span>
+              </span>
+              <div className="flex flex-wrap gap-3">
+                {photos.slice(1).map((src, k) => (
+                  <div key={src} className="relative">
+                    <img
+                      src={src}
+                      alt={`Extra angle ${k + 1}`}
+                      onClick={() => setPreviewUrl(src)}
+                      className="h-24 w-24 rounded-md bg-white object-contain border border-border cursor-zoom-in"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removePhoto(k + 1)}
+                      aria-label={`Remove extra angle ${k + 1}`}
+                      title="Remove"
+                      className="absolute -top-2 -right-2 h-6 w-6 rounded-full bg-destructive text-white flex items-center justify-center"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => makeMain(k + 1)}
+                      className="mt-1 flex w-24 items-center justify-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+                    >
+                      <Star className="h-3 w-3" />
+                      Make main
+                    </button>
+                  </div>
+                ))}
+                {photos.length < MAX_PHOTOS && (
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="h-24 w-24 rounded-md border-2 border-dashed border-border hover:border-primary/50 flex flex-col items-center justify-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <ImagePlus className="h-5 w-5" />
+                    <span className="text-xs">Add angle</span>
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground/70">
+                Only the same product in the same colour and size, seen from another side.
+              </p>
+            </div>
+          </div>
+        ) : choosingPhotos ? (
+          <div className="h-48 w-48 rounded-md border border-border flex flex-col items-center justify-center gap-2 text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            <span className="text-xs">Choosing the best photo…</span>
           </div>
         ) : (
           <div
@@ -541,23 +606,9 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
           >
             <ImagePlus className="h-8 w-8 text-muted-foreground" />
             <div className="text-center">
-              <p className="text-sm font-medium">Drop product photos here</p>
-              <p className="text-xs text-muted-foreground mt-1">JPG, PNG, WEBP — up to 2 images</p>
+              <p className="text-sm font-medium">Drop the main product photo here</p>
+              <p className="text-xs text-muted-foreground mt-1">JPG, PNG or WEBP. You can add other angles afterwards.</p>
             </div>
-          </div>
-        )}
-
-        {photos.length === 2 && (
-          <div className="flex w-[204px] justify-center">
-            <button
-              type="button"
-              onClick={handleSwapPhotos}
-              title="Swap perspective / front"
-              className="flex items-center gap-1.5 h-8 px-4 rounded-full bg-primary text-primary-foreground text-xs font-semibold shadow-sm hover:bg-primary/90 active:scale-95 transition disabled:opacity-60"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-              Swap
-            </button>
           </div>
         )}
 
@@ -573,7 +624,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
           }}
         />
 
-        {photos.length < 2 && (
+        {photos.length < MAX_PHOTOS && !choosingPhotos && (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
               <div className="relative flex-1">

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Loader2, Pencil, Plus, Trash2, ImageIcon, X, Upload } from "lucide-react";
 import { generateVariant, type VariantPart } from "@/lib/gemini";
+import { withoutCopies } from "@/lib/productPhotos";
 import { getVariants, saveVariant, deleteVariant, renameVariant, type ProductVariant, type StoredPartConfig } from "@/lib/db";
 import type { Product } from "@/lib/products";
 
@@ -277,7 +278,7 @@ export default function VariantCreator({ product, merchantId }: Props) {
     });
   };
 
-  // ── Upload a photo directly into a preview slot (0 = Perspective, 1 = Front) ──
+  // ── Upload a photo directly into a preview slot (0 = main photo, 1 = extra angle) ──
   const handleSlotUpload = (slot: 0 | 1, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -310,7 +311,9 @@ export default function VariantCreator({ product, merchantId }: Props) {
     }));
 
     // Reset preview — mark all slots with a base image as "generating"
-    const hasBases = product.images.slice(0, 4).map((img) => !!img);
+    setGenerating([true, false, false, false]);   // blocks a second click while the photos are compared
+    const baseImages = await withoutCopies(product.images);
+    const hasBases = baseImages.map((img) => !!img);
     setPreviewImages([null, null, null, null]);
     setHasGenerated(false);
     setGenerating(hasBases as [boolean, boolean, boolean, boolean]);
@@ -322,7 +325,7 @@ export default function VariantCreator({ product, merchantId }: Props) {
 
     try {
       await generateVariant(
-        product.images,
+        baseImages,
         product.category || "furniture",
         variantParts,
         // onSlotReady: update each slot as it resolves (progressive reveal)
@@ -508,7 +511,7 @@ export default function VariantCreator({ product, merchantId }: Props) {
   const anyGenerated   = previewImages.some((img) => img !== null);
   const canSave        = hasGenerated && anyGenerated && variantName.trim().length > 0 && !saving;
 
-  const SLOT_LABELS = ["Perspective", "Front", "75° diag", "75° front"];
+  const SLOT_LABELS = ["Main photo", "Extra angle 1", "Extra angle 2", "Extra angle 3"];
 
   return (
     <div className="flex flex-col gap-6">

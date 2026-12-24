@@ -15,6 +15,7 @@ export interface ExtractedProductData {
   width_cm:    number | null;
   height_cm:   number | null;
   imageUrls:   string[];
+  pageText:    string;     // for choosing the photos
   withdrawn:   boolean;    // the shop no longer sells it
   checks:      string[];   // what the merchant should confirm, in plain words
 }
@@ -154,7 +155,7 @@ const buildPrompt = (page: ReturnType<typeof readPage>) =>
   "conflict": "short English text" or null,
   "other_sizes": ["other sizes of this product that a customer can choose on this page"],
   "withdrawn": true or false,
-  "images": [numbers of up to 5 photos]
+  "images": [numbers of up to 8 photos]
 }
 
 Category: "table" is any table, coffee tables included; "chair" includes armchairs, stools and benches; "sofa" includes corner sofas. dining_table is false for coffee, side and console tables and for desks.
@@ -240,7 +241,8 @@ export function checkAnswer(json: any, page: ReturnType<typeof readPage>): Extra
     length_cm:   length,
     width_cm:    width,
     height_cm:   height,
-    imageUrls:   [...new Set<string>(images)].slice(0, 5),
+    imageUrls:   [...new Set<string>(images)].slice(0, 8),
+    pageText:    page.text,
     withdrawn:   json.withdrawn === true,
     checks,
   };
@@ -255,6 +257,25 @@ export async function extractProductData(pageUrl: string): Promise<ExtractedProd
   }
   const { html } = await res.json() as { html: string };
   return extractProductDataFromHtml(html, pageUrl);
+}
+
+/**
+ * Picks the main photo and extra angles from the photos found on a page, main photo first.
+ * The server looks at the photos themselves. Falls back to the first photo of the page.
+ */
+export async function chooseProductPhotos(data: ExtractedProductData, pageUrl: string): Promise<string[]> {
+  try {
+    const res = await fetch("/api/claude-text", {
+      method:  "POST",
+      headers: { "Content-Type": "application/json" },
+      body:    JSON.stringify({ photos: { ...data, pageUrl } }),
+    });
+    const { chosen } = res.ok ? await res.json() as { chosen?: string[] } : {};
+    if (chosen?.length) return chosen;
+  } catch (err) {
+    console.warn("[Furora] photo choice failed:", err);
+  }
+  return data.imageUrls.slice(0, 1);
 }
 
 /** Reads a prepared page. `ask` sends the prompt to Claude and returns its raw answer. */

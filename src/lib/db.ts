@@ -1,5 +1,6 @@
 import { supabase } from "./supabase";
 import type { Product, FurnitureCategory } from "./products";
+import { isOldTopView, OLD_TOP_VIEW_FILES, PHOTO_FILES } from "./productPhotos";
 
 // ── Snapshot upload ────────────────────────────────────────────────────────────
 
@@ -49,8 +50,8 @@ export interface DBProduct {
   category:    string | null;
   image_0:     string | null;
   image_1:     string | null;
-  image_2:     string | null;   // AI-generated steep-angle diagonal view (~75°)
-  image_3:     string | null;   // AI-generated steep-angle front view (~75°)
+  image_2:     string | null;
+  image_3:     string | null;
   thumbnail:   string | null;
   length_cm:   number | null;
   width_cm:    number | null;
@@ -74,7 +75,7 @@ export function dbRowToProduct(row: DBProduct): Product {
     description: row.description,
     category:    (row.category as FurnitureCategory) ?? null,
     images:      [row.image_0, row.image_1, row.image_2, row.image_3]
-                   .filter((url): url is string => !!url && url !== ""),
+                   .filter((url): url is string => !!url && !isOldTopView(url)),
     thumbnail:   row.thumbnail ?? "",
     length_cm:   row.length_cm  ?? null,
     width_cm:    row.width_cm   ?? null,
@@ -138,16 +139,12 @@ export async function saveProduct(
   id:          string,
   name:        string,
   description: string,
-  images:      string[],         // [image_0, image_1] — data URLs or http URLs
+  images:      string[],         // main photo first, then extra angles — data URLs or http URLs
   dimensions?: ProductDimensions,
   category?:   string | null,
 ): Promise<void> {
-  const [url0, url1, url2, url3] = await Promise.all([
-    uploadSnapshot(merchantId, id, "perspective",   images[0]),
-    uploadSnapshot(merchantId, id, "front",         images[1] ?? images[0]),
-    images[2] ? uploadSnapshot(merchantId, id, "topdown",       images[2]) : Promise.resolve(null),
-    images[3] ? uploadSnapshot(merchantId, id, "topdown_front", images[3]) : Promise.resolve(null),
-  ]);
+  const urls = await Promise.all(PHOTO_FILES.map((file, i) =>
+    images[i] ? uploadSnapshot(merchantId, id, file, images[i]) : null));
 
   const { error } = await supabase.from("products").insert({
     id,
@@ -155,10 +152,10 @@ export async function saveProduct(
     name,
     description,
     category:  category ?? null,
-    image_0:   url0,
-    image_1:   url1,
-    image_2:   url2 ?? null,
-    image_3:   url3 ?? null,
+    image_0:   urls[0],
+    image_1:   urls[1],
+    image_2:   urls[2],
+    image_3:   urls[3],
     thumbnail: null,
     length_cm: dimensions?.length_cm ?? null,
     width_cm:  dimensions?.width_cm  ?? null,
@@ -183,26 +180,23 @@ export async function updateProduct(
   // was never changed (indicated by it being the exact stored URL, sans query string).
   // Any new image (data URL or different http URL) always triggers a fresh upload.
   const storagePath = `/product-images/${merchantId}/${productId}/`;
-  const uploadOrReuse = (src: string, angle: string) =>
-    src.startsWith("data:") || !src.includes(storagePath)
-      ? uploadSnapshot(merchantId, productId, angle, src)
-      : Promise.resolve(src);  // unchanged — exact same Supabase URL, skip re-upload
-
-  const [url0, url1, url2, url3] = await Promise.all([
-    uploadOrReuse(images[0], "perspective"),
-    uploadOrReuse(images[1] ?? images[0], "front"),
-    images[2] ? uploadOrReuse(images[2], "topdown")       : Promise.resolve(null),
-    images[3] ? uploadOrReuse(images[3], "topdown_front") : Promise.resolve(null),
-  ]);
+  const isStored = (src: string) => !src.startsWith("data:") && src.includes(storagePath);
+  // Photos can change places, so a new one goes into a file that no kept photo is using.
+  const freeFiles = PHOTO_FILES.filter((file) => !images.some((src) => isStored(src) && src.includes(`/${file}.jpg`)));
+  const urls = await Promise.all(PHOTO_FILES.map((_, i) => {
+    const src = images[i];
+    if (!src) return null;
+    return isStored(src) ? src : uploadSnapshot(merchantId, productId, freeFiles.shift()!, src);
+  }));
 
   const { error } = await supabase.from("products").update({
     name,
     description,
     category:  category ?? null,
-    image_0:   url0,
-    image_1:   url1,
-    image_2:   url2 ?? null,
-    image_3:   url3 ?? null,
+    image_0:   urls[0],
+    image_1:   urls[1],
+    image_2:   urls[2],
+    image_3:   urls[3],
     thumbnail: null,
     length_cm: dimensions?.length_cm ?? null,
     width_cm:  dimensions?.width_cm  ?? null,
@@ -218,12 +212,9 @@ export async function deleteProduct(
   merchantId: string,
   productId:  string,
 ): Promise<void> {
-  await supabase.storage.from("product-images").remove([
-    `${merchantId}/${productId}/perspective.jpg`,
-    `${merchantId}/${productId}/front.jpg`,
-    `${merchantId}/${productId}/topdown.jpg`,
-    `${merchantId}/${productId}/topdown_front.jpg`,
-  ]);
+  await supabase.storage.from("product-images").remove(
+    [...PHOTO_FILES, ...OLD_TOP_VIEW_FILES].map((file) => `${merchantId}/${productId}/${file}.jpg`),
+  );
 
   const { error } = await supabase
     .from("products")
@@ -314,7 +305,7 @@ export async function getVariants(
       product_id: row.product_id as string,
       name:       row.name       as string,
       images:     [row.image_0, row.image_1, row.image_2, row.image_3]
-                    .filter((url): url is string => typeof url === "string" && url !== ""),
+                    .filter((url): url is string => typeof url === "string" && url !== "" && !isOldTopView(url)),
       partConfig,
     };
   });
@@ -329,9 +320,8 @@ export async function saveVariant(
   images:     (string | null)[],       // up to 4 slots; null = slot was not generated
   partConfig?: StoredPartConfig[],     // optional: the part-row configuration to restore on next edit
 ): Promise<void> {
-  const ANGLES = ["perspective", "front", "topdown", "topdown_front"] as const;
   const urls = await Promise.all(
-    ANGLES.map((angle, i) => {
+    PHOTO_FILES.map((angle, i) => {
       const img = images[i] ?? null;
       return img
         ? uploadVariantSnapshot(merchantId, productId, variantId, angle, img)
@@ -381,9 +371,8 @@ export async function deleteVariant(
   productId:  string,
   variantId:  string,
 ): Promise<void> {
-  const ANGLES = ["perspective", "front", "topdown", "topdown_front"];
   await supabase.storage.from("product-images").remove(
-    ANGLES.map((a) => `${merchantId}/${productId}/variants/${variantId}/${a}.jpg`),
+    [...PHOTO_FILES, ...OLD_TOP_VIEW_FILES].map((a) => `${merchantId}/${productId}/variants/${variantId}/${a}.jpg`),
   );
 
   const { error } = await supabase
