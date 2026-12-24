@@ -64,7 +64,10 @@ function snap(photo: Pixels, outline: Point[], slack: number, covered: (p: Point
       const out = at(x + nx * 1.5, y + ny * 1.5, k) + at(x + nx * 2.5, y + ny * 2.5, k), inn = at(x - nx * 1.5, y - ny * 1.5, k) + at(x - nx * 2.5, y - ny * 2.5, k);
       d += ((out - inn) / 2) ** 2;
     }
-    return Math.min(1, Math.sqrt(d) / 60);
+    // The outer edge counts, not one inside it such as the rim of a board: beyond it nothing changes.
+    let more = 0;
+    for (let k = 0; k < 3; k++) more += (at(x + nx * 2.5, y + ny * 2.5, k) - at(x + nx * 7, y + ny * 7, k)) ** 2;
+    return Math.max(0, Math.min(1, Math.sqrt(d) / 60) - 0.35 * Math.min(1, Math.sqrt(more) / 60));
   };
   const near = (o: number) => 0.35 + 0.65 * Math.exp(-((o / (slack * 0.6)) ** 2));
   const onBorder = (a: Point, b: Point) => [a.x + b.x < 6, a.y + b.y < 6, a.x + b.x > 2 * w - 6, a.y + b.y > 2 * h - 6].some(Boolean);
@@ -125,7 +128,7 @@ function snap(photo: Pixels, outline: Point[], slack: number, covered: (p: Point
       for (let o = 0; o < wide; o++) {
         let top = -1e9;
         for (let v = Math.max(0, o - 2); v <= Math.min(wide - 1, o + 2); v++) {
-          const value = score[v] - 0.12 * (v - o) ** 2;
+          const value = score[v] - 0.07 * (v - o) ** 2;
           if (value > top) { top = value; from[o] = v; }
         }
         next[o] = top + (hidden ? 0.1 * near(o - S) : edge(c.x + g.x * (o - S), c.y + g.y * (o - S), g.x, g.y) * near(o - S));
@@ -202,7 +205,7 @@ export function objectShapes(photo: Pixels, front: FrontObjects) {
 
   // Through glass and twigs the old furniture shows. Spots in the colours around the thing are
   // background, and get the new picture; `glass` is what remains of the thing itself.
-  const reach = Math.round(w * 0.05), step = Math.max(2, Math.round(w / 480));
+  const reach = Math.round(w * 0.05), step = Math.max(2, Math.round(w / 480)), kept = new Float32Array(n);
   for (let i = 0; i < n; i++) if (glass[i] > 0) {
     if (cover[i] > 0.5) { glass[i] = 0; continue; }
     const x = i % w, y = (i / w) | 0, best = [1e9, 1e9, 1e9];
@@ -214,8 +217,10 @@ export function objectShapes(photo: Pixels, front: FrontObjects) {
       const d = (photo.rgb[i * 3] - photo.rgb[j * 3]) ** 2 + (photo.rgb[i * 3 + 1] - photo.rgb[j * 3 + 1]) ** 2 + (photo.rgb[i * 3 + 2] - photo.rgb[j * 3 + 2]) ** 2;
       if (d < best[2]) { best[2] = d; best.sort((a, b) => a - b); }
     }
-    inner[i] = Math.max(inner[i], glass[i] * (1 - Math.exp(-best[2] / 350)));
+    kept[i] = glass[i] * (1 - Math.exp(-best[2] / 350));
   }
+  const even = blur(kept, w, h, 1);   // single pixels must not flicker between the two
+  for (let i = 0; i < n; i++) if (glass[i] > 0) inner[i] = Math.max(inner[i], (kept[i] + even[i]) / 2);
 
   // Near the objects, but away from the old and the new furniture: there the photo itself is right.
   const rest = new Float32Array(n);
