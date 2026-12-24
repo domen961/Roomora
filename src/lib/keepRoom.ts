@@ -161,6 +161,20 @@ function differences(a: Pixels, b: Pixels, tone: Float32Array): Float32Array {
   return out;
 }
 
+/** Where both pictures have a clear pattern, but not the same one. */
+function patternChanged(a: Pixels, b: Pixels): Uint8Array {
+  const { width: w, height: h } = a, n = w * h, r = 4;
+  const grey = (p: Pixels) => {
+    const v = new Float32Array(n);
+    for (let i = 0; i < n; i++) v[i] = 0.3 * p.rgb[i * 3] + 0.6 * p.rgb[i * 3 + 1] + 0.1 * p.rgb[i * 3 + 2];
+    const smooth = blur(v, w, h, 1), base = blur(v, w, h, r);
+    return v.map((_, i) => smooth[i] - base[i]);
+  };
+  const A = grey(a), B = grey(b);
+  const aa = blur(A.map((v) => v * v), w, h, r), bb = blur(B.map((v) => v * v), w, h, r), ab = blur(A.map((v, i) => v * B[i]), w, h, r);
+  return Uint8Array.from(ab, (v, i) => (aa[i] > 1 && bb[i] > 1 && v < 0.45 * Math.sqrt(aa[i] * bb[i]) ? 1 : 0));
+}
+
 const CHANGED = 24;   // clearly different
 const TINTED  = 13;   // soft edge of a shadow, only next to something clearly different
 
@@ -204,6 +218,27 @@ export function findFurniture(original: Pixels, generated: Pixels): RoomMask | n
 
   mine = fillHoles(mine, w, h, 0.02);
 
+  // Where old and new have nearly the same colour (a dark blanket, a dark sofa) the change leaves a
+  // bay in the shape. There the pattern gives it away: it no longer matches the original.
+  let size = 0;
+  for (let i = 0; i < n; i++) size += mine[i];
+  const bay = Math.round(0.15 * Math.sqrt(size));
+  const closed = spread(spread(mine, w, h, bay, true), w, h, bay, false);
+  const other = patternChanged(original, generated);
+  mine = Uint8Array.from(mine, (m, i) => (m || (closed[i] && other[i]) ? 1 : 0));
+  mine = fillHoles(spread(spread(mine, w, h, 4, true), w, h, 4, false), w, h, 0.02);
+
+  // Thin scraps right beside it, such as a twig of a removed bouquet, go as well.
+  const beside = spread(mine, w, h, Math.round(w * 0.025), true);
+  const scraps = spread(Uint8Array.from(mine, (m, i) => {
+    if (m || !beside[i]) return 0;
+    // Compared spot by spot: looking one step around, as above, would miss anything this thin.
+    let d = 0;
+    for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(original.rgb[i * 3 + k] - generated.rgb[i * 3 + k] - tone[i * 3 + k]));
+    return d > TINTED ? 1 : 0;
+  }), w, h, 3, true);
+  mine = Uint8Array.from(mine, (m, i) => (m || scraps[i] ? 1 : 0));
+
   let count = 0;
   for (let i = 0; i < n; i++) count += mine[i];
   if (count < n * 0.003 || count > n * 0.75) return null;
@@ -212,7 +247,17 @@ export function findFurniture(original: Pixels, generated: Pixels): RoomMask | n
   const wider = spread(mine, w, h, feather * 2, true);
   const alpha = blur(Float32Array.from(wider), w, h, feather);
   // Colour match again, now ignoring everything that belongs to the furniture.
-  tone = localTone(original, generated, Float32Array.from(diff, (d, i) => (mine[i] || d > CHANGED ? 0 : 1)));
+  // At the edge it follows the spots nearby, so no seam shows. Further inside only the overall
+  // tint counts: carried inwards, the bluish floor at a window would turn a warm grey sofa blue.
+  const same2 = Float32Array.from(diff, (d, i) => (mine[i] || d > CHANGED ? 0 : 1));
+  const local = localTone(original, generated, same2), rim = blur(Float32Array.from(mine), w, h, Math.round(w * 0.012));
+  const mean = [0, 0, 0];
+  let known = 0;
+  for (let i = 0; i < n; i++) if (same2[i]) { known++; for (let k = 0; k < 3; k++) mean[k] += original.rgb[i * 3 + k] - generated.rgb[i * 3 + k]; }
+  tone = local.map((v, i) => {
+    const deep = Math.min(1, Math.max(0, rim[(i / 3) | 0] * 2 - 1));   // 0 at the edge, 1 inside
+    return v * (1 - deep) + (known ? mean[i % 3] / known : 0) * deep;
+  });
   return { width: w, height: h, alpha, tone };
 }
 

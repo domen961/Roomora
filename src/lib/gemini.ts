@@ -111,6 +111,55 @@ async function resizeImage(src: string, maxW: number, maxH: number, quality = 0.
 }
 
 /**
+ * A close-up of the product's material, cut from the shop's photo at full size. Shrunk to the size
+ * the image model gets, fine fabric turns into a smooth blur, and the model invents a pattern.
+ * Null when the photo has no large enough piece of plain material, or isn't bigger than what is sent.
+ */
+async function materialCloseUp(src: string, sentSize: number): Promise<string | null> {
+  try {
+    const img = await loadImage(src), W = img.width, H = img.height;
+    if (Math.max(W, H) < sentSize * 0.9) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(img, 0, 0);
+    const px = ctx.getImageData(0, 0, W, H).data;
+    const grey = (x: number, y: number) => { const i = (y * W + x) * 4; return 0.3 * px[i] + 0.6 * px[i + 1] + 0.1 * px[i + 2]; };
+    for (const side of [Math.round(Math.max(W, H) * 0.09), Math.round(Math.max(W, H) * 0.06)]) {
+      let best = 0, at: [number, number] | null = null;
+      const step = Math.round(side / 4);
+      for (let y = 0; y + side < H; y += step) for (let x = 0; x + side < W; x += step) {
+        let blank = 0, count = 0, fine = 0;
+        const part = new Float64Array(25), size = new Float64Array(25);
+        for (let j = 1; j < side; j += 3) for (let i = 1; i < side; i += 3) {
+          const v = grey(x + i, y + j);
+          if (v > 236) blank++;
+          const k = Math.floor((j * 5) / side) * 5 + Math.floor((i * 5) / side);
+          count++; part[k] += v; size[k]++;
+          fine += Math.min(20, Math.abs(v - grey(x + i - 1, y + j)) + Math.abs(v - grey(x + i, y + j - 1)));
+        }
+        const means = part.map((v, k) => v / size[k]), uneven = Math.max(...means) - Math.min(...means);
+        // Lots of fine detail, no background, and every part equally light: that rules out seams.
+        const score = blank ? 0 : (fine / count + 1) / (uneven + 5);
+        if (score > best) { best = score; at = [x, y]; }
+      }
+      if (!at) continue;
+      const out = document.createElement("canvas");
+      out.width = out.height = 768;
+      const o = out.getContext("2d")!;
+      o.imageSmoothingQuality = "high";
+      o.drawImage(canvas, at[0], at[1], side, side, 0, 0, 768, 768);
+      return out.toDataURL("image/jpeg", 0.92);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Prepares a product reference image for Gemini:
  * 1. Composites onto white (handles transparency)
  * 2. Auto-crops the white margins so the product fills the frame
@@ -213,6 +262,7 @@ async function generateImage(
 /** Model for putting a product into a room. The server only accepts models it knows. */
 const PLACEMENT_MODEL = "gpt-image-2.6-sunburst";
 const RENDER_LONG_SIDE = 1536;
+const MAIN_PHOTO_SIZE = 1536;   // enough to see the weave of a fabric
 
 /** Output size with the photo's proportions; the API needs multiples of 16. */
 function renderSize(w: number, h: number): string {
@@ -720,17 +770,19 @@ export async function placeInRoom(
   const isSofa = eraseLabel === "sofa";
   const isChair = eraseLabel === "chair";
 
-  const [measurement, productResized, guide] = await Promise.all([
+  const [measurement, productResized, guide, closeUp] = await Promise.all([
     measureRoom(roomResized),
     (async () => {
       const urls = await withoutCopies(await Promise.all(productImages.slice(0, MAX_PHOTOS).map(toDataUrl)));
       // The main photo sets the look; extra angles can be smaller.
       const prepared = await Promise.all(urls.map((img, i) =>
-        i === 0 ? prepareProductImage(img, 1024, 1024, 0.92) : prepareProductImage(img, 768, 768, 0.9)));
+        i === 0 ? prepareProductImage(img, MAIN_PHOTO_SIZE, MAIN_PHOTO_SIZE, 0.92) : prepareProductImage(img, 768, 768, 0.9)));
       return eraseLabel === "table" ? closedPhotosOnly(prepared) : prepared;
     })(),
     // Tables and chairs: decide position, angle and size here instead of leaving it to the model.
     eraseLabel === "table" || isChair ? buildGuide(roomResized, isChair ? "chair" : "table", dimensions) : Promise.resolve(null),
+    // Upholstery only: a table's grain and shape are clear enough from the photo itself.
+    isSofa || isChair ? toDataUrl(productImages[0] ?? "").then((url) => materialCloseUp(url, 1024)).catch(() => null) : Promise.resolve(null),
   ]);
 
   const scaleNote = buildScaleNote(measurement, dimensions, category ?? eraseLabel);
@@ -780,21 +832,22 @@ export async function placeInRoom(
   const promptText = (guided: boolean) =>
     `You are editing the FIRST image, a photo of a real room.` +
     (refCount ? ` The other ${refCount === 1 ? "image is a reference photo" : "images are reference photos"} of a ${productLabel} to place into that room.` : ``) +
-    (refCount > 1 ? ` The second image is its main photo; the ones after it only show the same piece from other angles. Where they differ, follow the main photo.` : ``) + `\n\n` +
+    (refCount > 1 ? ` The second image is its main photo; the ones after it only show the same piece from other angles. Where they differ, follow the main photo.` : ``) +
+    (closeUp ? ` The LAST image is not a piece of furniture but a strongly enlarged close-up of the ${productLabel}'s surface, cut from its main photo.` : ``) + `\n\n` +
     positionText(guided) +
     // The photo alone decides how the product looks: descriptions can name the wrong colour, or
     // the original one after the customer picked another. Text is used only without any photo.
     (refCount
-      ? ` The reference photo(s) are the ONLY source for the ${productLabel}'s appearance: every part (top, edge, base, legs, upholstery) has exactly the material, colour, shape and proportions seen there, even if its name suggests otherwise. The room's light may tint it, but must not turn it into a different wood or colour. Ignore the background, lighting and camera angle of the reference photo(s).`
+      ? ` The reference photo(s) are the ONLY source for the ${productLabel}'s appearance: every part (top, edge, base, legs, upholstery) has exactly the material, colour, shape and proportions seen there, even if its name suggests otherwise. The room's light may tint it, but must not turn it into a different wood or colour. Ignore the background, lighting and camera angle of the reference photo(s). MATERIAL: copy the surface that is really there and never invent one: no squiggles, worm-like marks, curls, embossing or pattern that the reference photo(s) don't show.${closeUp ? ` The close-up shows what it is made of (kind of weave, speckles, grain, sheen, colour). It is much enlarged: in the room the same structure is many times finer, as fine as in the main photo, and only just visible close to the camera. Where it is too fine to see, show an even surface.` : ``}`
       : productDescription ? ` (${productDescription})` : ``) + `\n\n` +
     `${emptyText}\n\n` +
     `CRITICAL: keep the original room photo as it is otherwise — the SAME camera angle, perspective and framing, the SAME flooring (identical wood-plank/tile DIRECTION, pattern and joints — do not rotate, re-lay or re-render the floor; where you remove the old ${eraseLabel}, fill with floor that continues the existing planks in the same direction), and every other object (walls, window, curtains, artwork, rug, tables, lamps). Keep ${otherTypes} untouched.${keepSofaClause} Do NOT straighten, zoom or reframe. Things standing next to, in front of or behind the ${productLabel} keep their exact outline, size and position, to the pixel: never shrink, shift, bend or trim them to make room for it; let them overlap it, or let it overlap them, as they would in reality. The one thing that MUST change around the ${productLabel} is light: the floor, rug, walls and furniture near it have to show the shadows and reflections it really causes, as described under LIGHTING.\n\n` +
     `Place exactly ONE ${productLabel} with the same shape and configuration as the reference. STRUCTURE: assemble it correctly with its parts properly stacked and aligned exactly as in the reference — a top or surface must sit CENTERED, level and symmetric directly over its base, pedestal or legs (never shifted, tilted or offset to one side, never floating). Do not duplicate, extend, or reshape it into a larger/L-shaped/sectional arrangement even if the old ${eraseLabel} was bigger. If it is smaller than the old furniture, leave the extra as empty floor. It stands with its full weight flat on the floor.${shapeText}${closedText}${sizeText(guided)}\n\n` +
     `LIGHTING: the result must look as if the ${productLabel} was physically standing in the room when this photo was taken — never like a cut-out pasted on top. First work out where the room's light comes from (windows, lamps, ceiling light), how strong and how warm or cool each source is, and which way existing objects cast their shadows. Then light the ${productLabel} with exactly that light: surfaces facing a source are brighter and take on its colour, surfaces facing away and undersides fall into shade. ` +
     `It must cast shadows consistent with the other objects in the photo: a tight dark contact shadow where it touches the floor, a broader soft shadow spreading away from the light, and clearly darker floor underneath it. If the floor is glossy, show its faint blurred reflection there and let it block reflections of the window or lamps behind it. Nearby surfaces pick up a subtle tint of its colour. Remove the shadows and reflections of the old ${eraseLabel}.\n\n` +
-    `PHOTOREALISM: a REAL photograph, not a 3D/CGI render. Reproduce true physical materials — real surface texture, grain and micro-detail (e.g. stone veining, brushed/glossy metal, wood grain, fabric weave) with natural highlights and slight irregularities. Match this photo's own exposure, contrast, white balance, focus softness, lens character and sensor noise, so its edges are exactly as soft as those of the furniture beside it.`;
+    `PHOTOREALISM: a REAL photograph, not a 3D/CGI render. Reproduce the true materials of the reference photo(s) at their real, fine scale, with natural highlights. Match this photo's own exposure, contrast, white balance, focus softness, lens character and sensor noise, so its edges are exactly as soft as those of the furniture beside it.`;
 
-  const images = [roomResized, ...productResized];
+  const images = [roomResized, ...productResized, ...(closeUp ? [closeUp] : [])];
   // Same proportions as the photo, so nothing is reframed. cropToRatio then trims to exact.
   const size = renderSize(origW, origH);
 
