@@ -264,9 +264,16 @@ const PLACEMENT_MODEL = "gpt-image-2.6-sunburst";
 const RENDER_LONG_SIDE = 1536;
 const MAIN_PHOTO_SIZE = 1536;   // enough to see the weave of a fabric
 
+// Upholstery is drawn larger and shrunk afterwards: at the normal size the model turns fine
+// fabric into little squiggles. The pixel limit keeps the answer within what the server can send.
+const FABRIC_LONG_SIDE = 2560;
+const FABRIC_PIXELS = 2560 * 1920;
+
 /** Output size with the photo's proportions; the API needs multiples of 16. */
-function renderSize(w: number, h: number): string {
-  const k = RENDER_LONG_SIDE / Math.max(w, h);
+function renderSize(w: number, h: number, upholstered: boolean): string {
+  const k = upholstered
+    ? Math.min(FABRIC_LONG_SIDE / Math.max(w, h), Math.sqrt(FABRIC_PIXELS / (w * h)))
+    : RENDER_LONG_SIDE / Math.max(w, h);
   const snap = (n: number) => Math.max(16, Math.round((n * k) / 16) * 16);
   return `${snap(w)}x${snap(h)}`;
 }
@@ -849,7 +856,7 @@ export async function placeInRoom(
 
   const images = [roomResized, ...productResized, ...(closeUp ? [closeUp] : [])];
   // Same proportions as the photo, so nothing is reframed. cropToRatio then trims to exact.
-  const size = renderSize(origW, origH);
+  const size = renderSize(origW, origH, isSofa || isChair);
 
   // OpenAI now and then answers "No actionable edit annotations were found" to a perfectly good
   // outline. Try once more, then place without it: a less exact picture beats an error.
@@ -885,7 +892,9 @@ export async function placeInRoom(
 /** Puts the original photo back around the furniture. Null when no furniture was found. */
 async function restoreRoom(picture: string, original: HTMLImageElement, product?: ProductInPlace): Promise<string | null> {
   try {
-    const canvas = keepRoom(original, await loadImage(picture), product);
+    // Never wider than the picture shown in the end: more would only cost time on a phone.
+    const widest = Math.round(original.width * Math.max(1, RENDER_LONG_SIDE / Math.max(original.width, original.height)));
+    const canvas = keepRoom(original, await loadImage(picture), product, widest);
     console.log(`[Furora] original room restored: ${canvas ? "yes" : "no"}`);
     return canvas ? canvas.toDataURL("image/jpeg", 0.95) : null;
   } catch (err) {

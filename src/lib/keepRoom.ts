@@ -247,16 +247,18 @@ export function findFurniture(original: Pixels, generated: Pixels): RoomMask | n
   const wider = spread(mine, w, h, feather * 2, true);
   const alpha = blur(Float32Array.from(wider), w, h, feather);
   // Colour match again, now ignoring everything that belongs to the furniture.
-  // At the edge it follows the spots nearby, so no seam shows. Further inside only the overall
-  // tint counts: carried inwards, the bluish floor at a window would turn a warm grey sofa blue.
+  // At the edge it follows the spots nearby, so no seam shows. Further inside only how light the
+  // picture is counts, not its tint: that would turn a warm grey sofa bluish or greenish, while the
+  // model has already given the furniture the shop's colour.
   const same2 = Float32Array.from(diff, (d, i) => (mine[i] || d > CHANGED ? 0 : 1));
   const local = localTone(original, generated, same2), rim = blur(Float32Array.from(mine), w, h, Math.round(w * 0.012));
   const mean = [0, 0, 0];
   let known = 0;
   for (let i = 0; i < n; i++) if (same2[i]) { known++; for (let k = 0; k < 3; k++) mean[k] += original.rgb[i * 3 + k] - generated.rgb[i * 3 + k]; }
+  const lighter = known ? (0.3 * mean[0] + 0.6 * mean[1] + 0.1 * mean[2]) / known : 0;
   tone = local.map((v, i) => {
     const deep = Math.min(1, Math.max(0, rim[(i / 3) | 0] * 2 - 1));   // 0 at the edge, 1 inside
-    return v * (1 - deep) + (known ? mean[i % 3] / known : 0) * deep;
+    return v * (1 - deep) + lighter * deep;
   });
   return { width: w, height: h, alpha, tone };
 }
@@ -326,10 +328,10 @@ function furnitureShift(room: Pixels, picture: Pixels, mask: RoomMask, product: 
  * shop's photo, the furniture's colours are matched to it too.
  */
 export function keepRoom(
-  original: HTMLImageElement, generated: HTMLImageElement, product?: ProductInPlace,
+  original: HTMLImageElement, generated: HTMLImageElement, product?: ProductInPlace, widest = Infinity,
 ): HTMLCanvasElement | null {
   // The photo's exact proportions; the generated picture can be off by a few pixels.
-  const W = generated.width, H = Math.round((W * original.height) / original.width);
+  const W = Math.min(generated.width, widest), H = Math.round((W * original.height) / original.width);
   const w = Math.min(WORK_WIDTH, W), h = Math.round((w * H) / W);
   const room = readPixels(original, w, h), picture = readPixels(generated, w, h);
   const mask = findFurniture(room, picture);
