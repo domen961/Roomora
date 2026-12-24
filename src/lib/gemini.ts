@@ -400,6 +400,7 @@ async function findSofaSpot(roomResized: string): Promise<SofaSpot | null> {
     floor_visible: m.floor_visible,
     edges: m.edges.map((e) => ({ ...e, start: up(e.start), end: up(e.end) })),
     uprights: m.uprights.map((u) => ({ start: up(u.start), end: up(u.end) })),
+    wall_base: (m.wall_base ?? []).map((w) => ({ ...w, at: up(w.at) })),
     refs: m.refs.map((r) => ({ ...r, base: up(r.base), top: up(r.top) })),
     corner: up(m.corner), corner_left: up(m.corner_left), corner_right: up(m.corner_right),
     back_left: up(m.back_left), back_right: up(m.back_right),

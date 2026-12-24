@@ -16,6 +16,8 @@ export interface SofaSpot {
   floor_visible: boolean;
   edges: RoomEdge[];
   uprights: Array<{ start: Point; end: Point }>;
+  /** Points where a wall can really be seen meeting the floor. */
+  wall_base?: Array<{ along: "left" | "right"; at: Point }>;
   refs: PlacementSpot["refs"];
   /** Floor points under the outer back corner of a corner sofa, and along each wall from there. */
   corner: Point; corner_left: Point; corner_right: Point;
@@ -135,13 +137,32 @@ export function computeSofaPlacement(m: SofaSpot, W: number, H: number, size: So
   const unit = (from: Point, to: Point) => { const d = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / d, y: (to.y - from.y) / d }; };
   const nearest = (score: (d: Point) => number) => directions.reduce((a, b) => (score(b) > score(a) ? b : a));
 
+  /** How far a wall is from the camera, measured straight at it. Null when its foot is hidden. */
+  const wallAt = (d: Point): { n: Point; far: number } | null => {
+    const n = { x: -d.y, y: d.x }, along = Math.abs(dot(d, { x: c, y: s })) > 0.7 ? "right" : "left";
+    const seen = (m.wall_base ?? []).filter((w) => w.along === along && isPoint(w.at)).map((w) => cam.toFloor(w.at))
+      .filter((p): p is Point => p !== null).map((p) => dot(n, p)).sort((a, b) => a - b);
+    return seen.length ? { n, far: seen[seen.length >> 1] } : null;
+  };
+  /** Moves a guessed point, usually hidden behind furniture, onto the wall; its place in the photo stays below the same spot. */
+  const ontoWall = (p: Point, d: Point): Point => {
+    const wall = wallAt(d), k = wall ? wall.far / dot(wall.n, p) : 1;
+    return k > 0.6 && k < 1.6 ? { x: p.x * k, y: p.y * k } : p;
+  };
+
   let floor: Point[], back: Point[];
   if (shape.shape === "corner") {
-    const [at, l, r] = [m.corner, m.corner_left, m.corner_right].map((p) => (isPoint(p) ? cam.toFloor(p) : null));
-    if (!at || !l || !r || shape.short_side === "none") return null;
+    const [guess, l, r] = [m.corner, m.corner_left, m.corner_right].map((p) => (isPoint(p) ? cam.toFloor(p) : null));
+    if (!guess || !l || !r || shape.short_side === "none") return null;
     // Seen from the room, the right arm is the left arm turned a quarter.
     const turned = (d: Point) => ({ x: -d.y, y: d.x });
-    const left = nearest((d) => dot(d, unit(at, l)) + dot(turned(d), unit(at, r))), right = turned(left);
+    const left = nearest((d) => dot(d, unit(guess, l)) + dot(turned(d), unit(guess, r))), right = turned(left);
+    // Each wall that can be seen corrects the corner straight towards or away from that wall.
+    let at = guess;
+    for (const d of [left, right]) {
+      const wall = wallAt(d), off = wall ? wall.far - dot(wall.n, at) : 0;
+      if (wall && Math.abs(off) < 120) at = { x: at.x + wall.n.x * off, y: at.y + wall.n.y * off };
+    }
     // Facing the sofa with its short side on the right, the long back runs off to the left.
     const [a, b] = shape.short_side === "right" ? [size.lengthCm, size.widthCm] : [size.widthCm, size.lengthCm];
     const deep = Math.min(Math.max(shape.section_depth_cm || 100, 75), 130, a * 0.8, b * 0.8);
@@ -149,9 +170,9 @@ export function computeSofaPlacement(m: SofaSpot, W: number, H: number, size: So
     floor = [p(a, 0), p(0, 0), p(0, b), p(deep, b), p(deep, deep), p(a, deep)];
     back = floor.slice(0, 3);
   } else {
-    const [l, r] = [m.back_left, m.back_right].map((p) => (isPoint(p) ? cam.toFloor(p) : null));
-    if (!l || !r) return null;
-    const across = nearest((d) => dot(d, unit(l, r))), out = { x: across.y, y: -across.x };
+    const [l0, r0] = [m.back_left, m.back_right].map((p) => (isPoint(p) ? cam.toFloor(p) : null));
+    if (!l0 || !r0) return null;
+    const across = nearest((d) => dot(d, unit(l0, r0))), l = ontoWall(l0, across), r = ontoWall(r0, across), out = { x: across.y, y: -across.x };
     const middle = { x: (l.x + r.x) / 2, y: (l.y + r.y) / 2 };
     const p = (i: number, j: number) => ({ x: middle.x + across.x * i + out.x * (j + WALL_GAP), y: middle.y + across.y * i + out.y * (j + WALL_GAP) });
     const half = size.lengthCm / 2;
