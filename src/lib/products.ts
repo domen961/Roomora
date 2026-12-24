@@ -19,6 +19,8 @@ export interface Product {
   length_cm:   number | null;
   width_cm:    number | null;
   height_cm:   number | null;
+  sourceUrl?:  string | null;   // set when Furora read the product from the shop's page itself
+  checks?:     string[];        // what the shop should confirm about such a product
 }
 
 export const TC_MEBLE_PRODUCTS: Product[] = [

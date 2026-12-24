@@ -2,7 +2,7 @@ import { useParams } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { Camera, Download, ImageIcon, Loader2, AlertCircle, RefreshCw, RotateCcw, Share2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { getProducts, getVariants, type ProductVariant } from "@/lib/db";
+import { getProduct, getVariants, type ProductVariant } from "@/lib/db";
 import { placeInRoom } from "@/lib/gemini";
 import { consumeGenPoint } from "@/lib/quota";
 import { saveImage, shareImage } from "@/lib/saveImage";
@@ -29,9 +29,8 @@ export default function CapturePage() {
 
   useEffect(() => {
     if (!isDirectMode || !merchantId || !productId) return;
-    getProducts(merchantId)
-      .then((list) => {
-        const p = list.find((p) => p.id === productId);
+    getProduct(merchantId, productId)
+      .then((p) => {
         if (p) {
           setProduct(p);
           // Load variants alongside product

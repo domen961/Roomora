@@ -43,6 +43,9 @@ const en = {
   storeQuotaExhausted:"This store has used all its Gen Points for this period.",
   oops:               "Oops",
   close:              "Close",
+  preparingProduct:   "Getting this product ready…",
+  preparingHint:      "You're the first to try it here, so this takes about 10 seconds.",
+  productUnavailable: "This product isn't available for room photos yet.",
   // Result
   resultLabel:        "Result",
   inYourRoom:         "in your room",           // used as `${productName} ${inYourRoom}`
@@ -94,6 +97,9 @@ const pl: Record<Keys, string> = {
   storeQuotaExhausted:"Ten sklep wykorzystał wszystkie punkty generowania w tym okresie.",
   oops:               "Ups",
   close:              "Zamknij",
+  preparingProduct:   "Przygotowuję ten produkt…",
+  preparingHint:      "Nikt go tu jeszcze nie przymierzał, więc potrwa to około 10 sekund.",
+  productUnavailable: "Tego produktu nie można jeszcze zobaczyć w pokoju.",
   resultLabel:        "Wynik",
   inYourRoom:         "w Twoim pokoju",
   heresRoom:          "Oto Twój pokój ✨",

@@ -56,6 +56,8 @@ export interface DBProduct {
   width_cm:    number | null;
   height_cm:   number | null;
   created_at:  string;
+  source_url?:    string | null;     // the shop page it was read from, for automatic products
+  source_checks?: string[] | null;
 }
 
 export interface ProductDimensions {
@@ -77,19 +79,57 @@ export function dbRowToProduct(row: DBProduct): Product {
     length_cm:   row.length_cm  ?? null,
     width_cm:    row.width_cm   ?? null,
     height_cm:   row.height_cm  ?? null,
+    sourceUrl:   row.source_url    ?? null,
+    checks:      row.source_checks ?? [],
   };
 }
 
+/** An automatic product gets its photo last; until then it is still being read. */
+const isReady = (row: DBProduct) => !row.source_url || !!row.image_0;
+
 /** Fetch all products for a merchant */
 export async function getProducts(merchantId: string): Promise<Product[]> {
+  const PAGE = 1000;   // the most Supabase returns at once
+  const rows: DBProduct[] = [];
+  for (;;) {
+    const { data, error } = await supabase
+      .from("products")
+      .select("*")
+      .eq("merchant_id", merchantId)
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(rows.length, rows.length + PAGE - 1);
+
+    if (error) throw new Error(error.message);
+    rows.push(...(data as DBProduct[]));
+    if (data.length < PAGE) break;
+  }
+  return rows.filter(isReady).map(dbRowToProduct);
+}
+
+/** Fetch one product, or null if the shop doesn't have it (yet) */
+export async function getProduct(merchantId: string, productId: string): Promise<Product | null> {
   const { data, error } = await supabase
     .from("products")
     .select("*")
     .eq("merchant_id", merchantId)
-    .order("created_at", { ascending: false });
+    .eq("id", productId)
+    .maybeSingle();
 
   if (error) throw new Error(error.message);
-  return (data as DBProduct[]).map(dbRowToProduct);
+  return data && isReady(data as DBProduct) ? dbRowToProduct(data as DBProduct) : null;
+}
+
+/** The website that may add products to this shop automatically */
+export async function getSiteDomain(merchantId: string): Promise<string | null> {
+  const { data, error } = await supabase.from("merchants").select("site_domain").eq("id", merchantId).single();
+  if (error) throw new Error(error.message);
+  return (data.site_domain as string | null) ?? null;
+}
+
+export async function updateSiteDomain(merchantId: string, domain: string | null): Promise<void> {
+  const { error } = await supabase.from("merchants").update({ site_domain: domain }).eq("id", merchantId);
+  if (error) throw new Error(error.message);
 }
 
 /** Save a new product — uploads images to Storage, then inserts DB row */
@@ -137,6 +177,7 @@ export async function updateProduct(
   images:      string[],
   dimensions?: ProductDimensions,
   category?:   string | null,
+  isAutomatic = false,
 ): Promise<void> {
   // Only reuse the existing Supabase URL if the source is a data URL that
   // was never changed (indicated by it being the exact stored URL, sans query string).
@@ -166,6 +207,7 @@ export async function updateProduct(
     length_cm: dimensions?.length_cm ?? null,
     width_cm:  dimensions?.width_cm  ?? null,
     height_cm: dimensions?.height_cm ?? null,
+    ...(isAutomatic ? { source_checks: [] } : {}),   // the merchant has now been through it
   }).eq("id", productId).eq("merchant_id", merchantId);
 
   if (error) throw new Error(error.message);

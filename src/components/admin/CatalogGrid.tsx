@@ -54,6 +54,11 @@ export default function CatalogGrid({ products, onDelete, onEdit }: Props) {
               ) : (
                 <span className="text-xs text-muted-foreground px-2 text-center">{product.name}</span>
               )}
+              {!!product.checks?.length && (
+                <span className="absolute top-1.5 left-1.5 z-10 rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-black">
+                  Please check
+                </span>
+              )}
               {isOwned && (
                 <div className="absolute inset-0 bg-amber-500/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                   <div className="bg-amber-500 rounded-full p-2 shadow-lg">

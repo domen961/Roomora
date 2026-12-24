@@ -4,7 +4,7 @@
   const script  = document.currentScript;
   if (!script) return;
   const shopId  = script.dataset.shop;
-  const origin  = script.src.replace(/\/embed\.js.*$/, "");
+  const origin  = new URL(script.src).origin;
   if (!shopId) { console.warn("[Furora] Missing data-shop attribute on embed script."); return; }
 
   // Shopper language — Polish browsers get Polish, everyone else English (matches the app).
@@ -38,12 +38,77 @@
     /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
+  // ── Reading this product page (buttons without a product ID) ───────────────
+
+  function bareHost(host) { return host.replace(/^www\./, ""); }
+
+  // The address that identifies the product: the page's own canonical link, if it looks right.
+  function pageUrl() {
+    var link = document.querySelector('link[rel="canonical"]');
+    try {
+      var canonical = new URL(link.href);
+      if (bareHost(canonical.host) === bareHost(location.host) && canonical.pathname !== "/") return canonical.href;
+    } catch (e) { /* no canonical link */ }
+    return location.href;
+  }
+
+  // A copy of the page with only what describes the product. Menus, forms, scripts and e-mail
+  // addresses stay here, because they can contain the visitor's own details.
+  function pageCopy() {
+    var doc = new DOMParser().parseFromString(document.documentElement.outerHTML, "text/html");
+    var sizes = [];
+    if (!/\d\s*(cm|mm)\b/i.test(document.body.innerText)) {
+      // Some shops only have the sizes inside scripts.
+      doc.querySelectorAll("script:not([src])").forEach(function (s) {
+        (s.textContent.match(/.{0,150}\d\s*(?:cm|mm)\b.{0,80}/gi) || []).slice(0, 10).forEach(function (m) { sizes.push(m); });
+      });
+    }
+    doc.querySelectorAll(
+      'script:not([type="application/ld+json"]),style,svg,noscript,iframe,template,nav,footer,input,textarea,' +
+      "[data-furora-product],.furora-powered,.furora-overlay"
+    ).forEach(function (el) { el.remove(); });
+    doc.querySelectorAll("header").forEach(function (el) { if (!el.querySelector("h1")) el.remove(); });
+    if (sizes.length) {
+      var p = doc.createElement("p");
+      p.textContent = sizes.slice(0, 10).join(" | ");
+      doc.body.appendChild(p);
+    }
+    return doc.documentElement.outerHTML
+      .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "")
+      .slice(0, 1500000);
+  }
+
+  // Product photos as data URLs, for shops that don't let our server download them.
+  function readPhotos(urls) {
+    return Promise.all(urls.slice(0, 4).map(function (url) {
+      return fetch(url)
+        .then(function (r) { if (!r.ok) throw new Error("photo " + r.status); return r.blob(); })
+        .then(createImageBitmap)
+        .then(function (img) {
+          var scale = Math.min(1, 1400 / Math.max(img.width, img.height));
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          var ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL("image/jpeg", 0.88);
+        })
+        .catch(function () { return null; });
+    })).then(function (photos) { return photos.filter(Boolean); });
+  }
+
   // ── Open overlay ───────────────────────────────────────────────────────────
   function openProduct(productId) {
-    var url = origin + "/try/" + shopId + "/" + encodeURIComponent(productId);
+    var auto = !productId || productId === "auto";
+    var url = auto
+      ? origin + "/try/" + shopId + "/auto?page=" + encodeURIComponent(pageUrl()) + (isMobileDevice ? "&open=1" : "")
+      : origin + "/try/" + shopId + "/" + encodeURIComponent(productId);
 
-    // On mobile: navigate directly — no iframe, no browser-chrome gaps, truly full-screen
-    if (isMobileDevice) {
+    // On mobile: navigate directly — no iframe, no browser-chrome gaps, truly full-screen.
+    // (Without a product ID, the frame first gets the product ready and then does the same.)
+    if (isMobileDevice && !auto) {
       window.location.href = url;
       return;
     }
@@ -75,8 +140,26 @@
     document.addEventListener("keydown", onKey);
 
     function onMessage(e) {
+      if (e.source !== iframe.contentWindow || e.origin !== origin) return;
+      var type = e.data && e.data.type;
+      if (auto && type === "furora:need-page") {
+        iframe.contentWindow.postMessage({ type: "furora:page", html: pageCopy() }, origin);
+        return;
+      }
+      if (auto && type === "furora:need-photos" && Array.isArray(e.data.urls)) {
+        readPhotos(e.data.urls).then(function (photos) {
+          if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "furora:photos", photos: photos }, origin);
+        });
+        return;
+      }
+      if (auto && type === "furora:open") {
+        // Coming back from the product with the browser's back button must not show the overlay.
+        window.addEventListener("pagehide", function () { overlay.remove(); }, { once: true });
+        window.location.href = origin + "/try/" + shopId + "/" + encodeURIComponent(e.data.productId);
+        return;
+      }
       if (e.data === "furora:close") { closeOverlay(overlay); window.removeEventListener("message", onMessage); return; }
-      if (e.data && typeof e.data === "object" && e.data.type === "furora:resize") {
+      if (type === "furora:resize" && !isMobileDevice) {
         var maxH = Math.round(window.innerHeight * 0.92);
         iframe.style.height = Math.min(e.data.height, maxH) + "px";
       }
@@ -122,13 +205,12 @@
     });
   }
 
-  // Wire on DOM ready + observe future elements (e.g. SPAs)
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", wireElements);
-  } else {
+  // Wire on DOM ready + observe future elements (e.g. SPAs). The script usually sits in <head>,
+  // where there is no body to observe yet.
+  function start() {
     wireElements();
+    new MutationObserver(wireElements).observe(document.body, { childList: true, subtree: true });
   }
-
-  const observer = new MutationObserver(wireElements);
-  observer.observe(document.body, { childList: true, subtree: true });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
 })();

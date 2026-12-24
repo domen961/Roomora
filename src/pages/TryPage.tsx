@@ -1,16 +1,21 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import RoomStep from "@/components/steps/RoomStep";
 import ResultStep from "@/components/steps/ResultStep";
-import { getProducts } from "@/lib/db";
+import { getProduct } from "@/lib/db";
+import { getAutoProduct } from "@/lib/autoProduct";
 import { t } from "@/lib/i18n";
 import type { Product } from "@/lib/products";
 
-type Phase = "loading" | "room" | "result" | "error";
+type Phase = "loading" | "preparing" | "room" | "result" | "error";
 
 export default function TryPage() {
   const { shopId, productId } = useParams<{ shopId: string; productId: string }>();
+  // /try/:shopId/auto?page=… is a button without a product ID: the product is the page it's on.
+  const [params]  = useSearchParams();
+  const pageUrl   = productId === "auto" ? params.get("page") : null;
+  const openAfter = params.has("open");   // phones: the shop page then opens the product full-screen
 
   const [phase,         setPhase]         = useState<Phase>("loading");
   const [product,       setProduct]       = useState<{ id: string; images: string[]; description: string; name: string; category: string | null; length_cm: number | null; width_cm: number | null; height_cm: number | null } | null>(null);
@@ -37,22 +42,29 @@ export default function TryPage() {
   useEffect(() => {
     if (!shopId || !productId) { setError("Invalid link."); setPhase("error"); return; }
 
-    getProducts(shopId)
-      .then((products: Product[]) => {
-        const found = products.find((p) => p.id === productId);
-        if (!found) {
-          const msg = products.length === 0
-            ? "No products found for this shop. Make sure the product is saved in the admin panel and that the Supabase 'public_read_products' RLS policy is enabled."
-            : `Product "${productId}" not found. Available IDs: ${products.map((p) => p.id).join(", ")}`;
-          setError(msg);
-          setPhase("error");
+    let stale = false;
+    const load: Promise<Product | null> = pageUrl
+      ? getAutoProduct(shopId, pageUrl, () => { if (!stale) setPhase("preparing"); })
+      : getProduct(shopId, productId);
+    load
+      .then((found) => {
+        if (stale) return;
+        if (!found) throw new Error(`Product "${productId}" not found in shop ${shopId}`);
+        if (openAfter && window.parent !== window) {
+          window.parent.postMessage({ type: "furora:open", productId: found.id }, "*");
           return;
         }
         setProduct({ id: found.id, images: found.images, description: found.description, name: found.name, category: found.category, length_cm: found.length_cm, width_cm: found.width_cm, height_cm: found.height_cm });
         setPhase("room");
       })
-      .catch((err: Error) => { setError(err.message); setPhase("error"); });
-  }, [shopId, productId]);
+      .catch((err: Error) => {
+        if (stale) return;
+        console.error("[Furora]", err);   // for the shop; visitors get a plain sentence
+        setError(t("productUnavailable"));
+        setPhase("error");
+      });
+    return () => { stale = true; };
+  }, [shopId, productId, pageUrl, openAfter]);
 
   const handleClose = () => {
     // Send close message to the embed parent page
@@ -67,6 +79,17 @@ export default function TryPage() {
     return (
       <div className="h-64 flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (phase === "preparing") {
+    return (
+      <div className="h-64 flex flex-col items-center justify-center gap-4 px-6 text-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        <p className="font-serif text-xl text-primary">{t("preparingProduct")}</p>
+        <p className="text-sm text-muted-foreground max-w-xs">{t("preparingHint")}</p>
+        <button onClick={handleClose} className="text-xs text-muted-foreground underline">{t("close")}</button>
       </div>
     );
   }

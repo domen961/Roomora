@@ -30,7 +30,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
   const [importUrl,       setImportUrl]       = useState("");
   const [importing,       setImporting]       = useState(false);
   const [importError,     setImportError]     = useState("");
-  const [importChecks,    setImportChecks]    = useState<string[]>([]);
+  const [importChecks,    setImportChecks]    = useState<string[]>(initialProduct?.checks ?? []);
   const [extractedImages, setExtractedImages] = useState<string[]>([]);
   const [addingImageIdx,  setAddingImageIdx]  = useState<number | null>(null);
   // Paste-HTML fallback (for Cloudflare-protected sites the server can't fetch)
@@ -224,6 +224,7 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
           finalImages,
           dims,
           cat,
+          !!initialProduct.sourceUrl,
         );
       } else {
         const slug = name.trim().toLowerCase()
@@ -253,6 +254,15 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
   return (
     <>
     <div className="flex flex-col gap-6 max-w-lg">
+
+      {initialProduct?.sourceUrl && (
+        <p className="text-xs text-muted-foreground">
+          Added automatically from{" "}
+          <a href={initialProduct.sourceUrl} target="_blank" rel="noopener noreferrer" className="underline break-all hover:text-foreground">
+            {initialProduct.sourceUrl}
+          </a>. Your changes here are kept. To read the page again, delete the product.
+        </p>
+      )}
 
       {/* ── URL import ── */}
       <div className="flex flex-col gap-2">
@@ -290,7 +300,9 @@ export default function ProductForm({ merchantId, initialProduct, onSave, onCanc
         )}
         {importChecks.length > 0 && (
           <div className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-amber-500/90">
-            <p className="font-medium">Imported. Please check:</p>
+            <p className="font-medium">
+              {initialProduct?.sourceUrl ? "Read from your website. Please check, then save:" : "Imported. Please check:"}
+            </p>
             <ul className="mt-1 list-disc pl-4 leading-relaxed">
               {importChecks.map((check) => <li key={check}>{check}</li>)}
             </ul>
