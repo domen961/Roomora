@@ -84,6 +84,15 @@ const sofaSchema = {
       },
     },
     uprights: { type: "array", items: line },
+    wall_marks: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { name: { type: "string" }, along: { type: "string", enum: ["left", "right"] }, at: point, height_cm: { type: "number" } },
+        required: ["name", "along", "at", "height_cm"],
+        additionalProperties: false,
+      },
+    },
     wall_base: {
       type: "array",
       items: {
@@ -96,7 +105,7 @@ const sofaSchema = {
     refs: schema.properties.refs,
     corner: point, corner_left: point, corner_right: point, back_left: point, back_right: point,
   },
-  required: ["floor_visible", "edges", "uprights", "wall_base", "refs", "corner", "corner_left", "corner_right", "back_left", "back_right"],
+  required: ["floor_visible", "edges", "uprights", "wall_marks", "wall_base", "refs", "corner", "corner_left", "corner_right", "back_left", "back_right"],
   additionalProperties: false,
 };
 const shapeSchema = {
@@ -126,6 +135,7 @@ The room has two wall directions at a right angle to each other. Picture the roo
 - edges: 4 to 8 long, straight edges that are LEVEL in reality and run exactly parallel to one of the two walls, at any height: window sill, window or picture frame top and bottom, rows of bricks, skirting board, radiator, floorboard joints, the front of built-in furniture. Give at least two for each direction where possible, some high and some low in the photo. For each, two points exactly on the edge, as far apart as it stays clearly visible. Leave out blankets, cushions, loose furniture that may stand at an angle, and anything curved.
 - uprights: 1 to 4 edges that are vertical in reality (door frame, window frame, wall corner), start at the bottom, end at the top.
 - wall_base: 0 to 4 points where one of these two walls, or its skirting board, VISIBLY meets the floor. Look beside and under the furniture and near doorways. These fix how far away the wall is, so only give points you can really see; an empty list is fine.
+- wall_marks: 2 to 5 clearly visible points ON one of these two walls, or on something standing flat against it, whose height above the floor you know well: at = the point, height_cm = its height above the floor. They show how far away a wall is when its foot is hidden. Good choices: centre of a low wall socket about 30, window sill about 88, top of a radiator under a window about 75, top edge of the old sofa's backrest where it stands against the wall (about 85, or 100 with raised headrests; two points along it). Leave out sockets and switches higher than 100 cm.
 - refs: 2 to 5 upright objects whose real height you know well and whose bottom touches the floor in clear view. For each: height_cm, base = the point where one vertical edge meets the floor, top = the top of that SAME vertical edge. Good choices: door frame about 205, dining table about 75, coffee table about 45, sofa armrest about 60, floor-standing speaker about 100. Leave out anything whose base is hidden or whose height you would be guessing.
 - corner: where a corner sofa would have its outer back corner, ON THE FLOOR. If the old sofa is a corner sofa, use the floor point where its two backs meet; otherwise the room corner nearest to it. It is usually hidden behind furniture: work out where the two lines between wall and floor meet.
 - corner_left, corner_right: ON THE FLOOR, one point further along the left wall and one further along the right wall, both starting from corner.

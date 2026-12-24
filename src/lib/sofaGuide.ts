@@ -16,7 +16,8 @@ export interface SofaSpot {
   floor_visible: boolean;
   edges: RoomEdge[];
   uprights: Array<{ start: Point; end: Point }>;
-  /** Points where a wall can really be seen meeting the floor. */
+  /** Points on a wall at a known height above the floor, and points where a wall can really be seen meeting the floor. */
+  wall_marks?: Array<{ along: "left" | "right"; at: Point; height_cm: number }>;
   wall_base?: Array<{ along: "left" | "right"; at: Point }>;
   refs: PlacementSpot["refs"];
   /** Floor points under the outer back corner of a corner sofa, and along each wall from there. */
@@ -56,6 +57,11 @@ function lens(W: number, H: number, v: RoomView) {
     const t = v.heightCm / down;
     return { x: q.x * t, y: (cos - q.y * sin) * t };
   };
+  /** Floor position straight below a point in the photo that is at a known height. */
+  const below = (p: Point, height: number): Point | null => {
+    const floor = toFloor(p), k = 1 - height / v.heightCm;
+    return floor && k > 0.2 ? { x: floor.x * k, y: floor.y * k } : null;
+  };
   const toPhoto = (p: Point, height: number): Point | null => {
     const drop = v.heightCm - height, depth = p.y * cos + drop * sin;
     if (depth < 15) return null;
@@ -72,7 +78,7 @@ function lens(W: number, H: number, v: RoomView) {
     const tx = vx - mx * vz, ty = vy - my * vz, lx = q.x - p.x, ly = q.y - p.y;
     return Math.asin(Math.min(1, Math.abs(tx * ly - ty * lx) / (Math.hypot(tx, ty) * Math.hypot(lx, ly) + 1e-9)));
   };
-  return { toFloor, toPhoto, heightOf, off };
+  return { toFloor, below, toPhoto, heightOf, off };
 }
 
 /** The camera and the direction of the walls that best explain every edge. Null with too few edges. */
@@ -137,16 +143,21 @@ export function computeSofaPlacement(m: SofaSpot, W: number, H: number, size: So
   const unit = (from: Point, to: Point) => { const d = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / d, y: (to.y - from.y) / d }; };
   const nearest = (score: (d: Point) => number) => directions.reduce((a, b) => (score(b) > score(a) ? b : a));
 
-  /** How far a wall is from the camera, measured straight at it. Null when its foot is hidden. */
-  const wallAt = (d: Point): { n: Point; far: number } | null => {
+  /** How far a wall is from the camera, measured straight at it. Null when nothing shows it. */
+  const wallAt = (d: Point, guesses: Point[]): { n: Point; far: number } | null => {
     const n = { x: -d.y, y: d.x }, along = Math.abs(dot(d, { x: c, y: s })) > 0.7 ? "right" : "left";
-    const seen = (m.wall_base ?? []).filter((w) => w.along === along && isPoint(w.at)).map((w) => cam.toFloor(w.at))
-      .filter((p): p is Point => p !== null).map((p) => dot(n, p)).sort((a, b) => a - b);
-    return seen.length ? { n, far: seen[seen.length >> 1] } : null;
+    const far = (points: Array<Point | null>) => points.filter((p): p is Point => p !== null).map((p) => dot(n, p));
+    // The visible foot of the wall is the best evidence. Otherwise known heights and the guessed
+    // hidden points are each a little off in their own way, so the middle one is taken.
+    const foot = far((m.wall_base ?? []).filter((w) => w.along === along && isPoint(w.at)).map((w) => cam.toFloor(w.at)));
+    const marks = far((m.wall_marks ?? []).filter((w) => w.along === along && isPoint(w.at) && w.height_cm >= 0 && w.height_cm <= 110).map((w) => cam.below(w.at, w.height_cm)));
+    const all = (foot.length ? foot : marks.length ? [...marks, ...far(guesses)] : []).sort((a, b) => a - b);
+    if (!all.length) return null;
+    return { n, far: (all[(all.length - 1) >> 1] + all[all.length >> 1]) / 2 };
   };
   /** Moves a guessed point, usually hidden behind furniture, onto the wall; its place in the photo stays below the same spot. */
   const ontoWall = (p: Point, d: Point): Point => {
-    const wall = wallAt(d), k = wall ? wall.far / dot(wall.n, p) : 1;
+    const wall = wallAt(d, [p]), k = wall ? wall.far / dot(wall.n, p) : 1;
     return k > 0.6 && k < 1.6 ? { x: p.x * k, y: p.y * k } : p;
   };
 
@@ -160,7 +171,7 @@ export function computeSofaPlacement(m: SofaSpot, W: number, H: number, size: So
     // Each wall that can be seen corrects the corner straight towards or away from that wall.
     let at = guess;
     for (const d of [left, right]) {
-      const wall = wallAt(d), off = wall ? wall.far - dot(wall.n, at) : 0;
+      const wall = wallAt(d, [guess]), off = wall ? wall.far - dot(wall.n, at) : 0;
       if (wall && Math.abs(off) < 120) at = { x: at.x + wall.n.x * off, y: at.y + wall.n.y * off };
     }
     // Facing the sofa with its short side on the right, the long back runs off to the left.
