@@ -81,8 +81,44 @@ function lens(W: number, H: number, v: RoomView) {
   return { toFloor, below, toPhoto, heightOf, off };
 }
 
-/** The camera and the direction of the walls that best explain every edge. Null with too few edges. */
-export function findRoomView(m: Pick<SofaSpot, "edges" | "uprights" | "refs">, W: number, H: number): { view: RoomView; errorDeg: number } | null {
+type Along = "left" | "right";
+/** Straight at the wall, away from the camera or towards it. */
+const facing = (along: Along, yaw: number): Point =>
+  along === "right" ? { x: -Math.sin(yaw), y: Math.cos(yaw) } : { x: -Math.cos(yaw), y: -Math.sin(yaw) };
+
+/** Everything that shows where a wall stands: a pixel, its height above the floor and how sure that is. */
+function wallEvidence(m: SofaSpot): Record<Along, Array<{ at: Point; height: number; loose: number }>> {
+  const list = (along: Along) => [
+    ...(m.wall_base ?? []).filter((w) => w.along === along).map((w) => ({ at: w.at, height: 0, loose: 5 })),
+    ...(m.wall_marks ?? []).filter((w) => w.along === along && w.height_cm >= 0 && w.height_cm <= 110).map((w) => ({ at: w.at, height: w.height_cm, loose: 8 })),
+    // Guessed through the furniture, so easily off by the height of a seat.
+    ...[m.corner, along === "left" ? m.corner_left : m.corner_right].map((at) => ({ at, height: 0, loose: 25 })),
+  ].filter((e) => isPoint(e.at));
+  return { left: list("left"), right: list("right") };
+}
+
+/** Distance of one wall that fits its evidence best, and how badly the evidence disagrees. */
+function fitWall(cam: ReturnType<typeof lens>, v: RoomView, n: Point, evidence: Array<{ at: Point; height: number; loose: number }>) {
+  let cost = 0;
+  const seen: Array<{ far: number; loose: number }> = [];
+  for (const e of evidence) {
+    const foot = cam.below(e.at, e.height), ground = cam.toFloor(e.at);
+    if (!foot || !ground) { cost += 6; continue; }
+    seen.push({ far: n.x * foot.x + n.y * foot.y, loose: Math.max(3, (Math.abs(n.x * ground.x + n.y * ground.y) * e.loose) / v.heightCm) });
+  }
+  if (!seen.length) return { cost, far: null };
+  const miss = (far: number) => seen.reduce((sum, e) => sum + Math.min(6, ((e.far - far) / e.loose) ** 2), 0);
+  let far = seen.reduce((a, b) => (miss(b.far) < miss(a.far) ? b : a)).far;
+  for (let i = 0; i < 2; i++) {
+    let sum = 0, weight = 0;
+    for (const e of seen) if (((e.far - far) / e.loose) ** 2 < 6) { sum += e.far / e.loose ** 2; weight += 1 / e.loose ** 2; }
+    if (weight) far = sum / weight;
+  }
+  return { cost: cost + miss(far), far };
+}
+
+/** The camera, and the direction and distance of the walls, that together best explain everything seen. Null with too few edges. */
+export function findRoomView(m: SofaSpot, W: number, H: number): { view: RoomView; errorDeg: number; far: Record<Along, number | null> } | null {
   const long = Math.max(W, H), length = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
   const edges = (m.edges ?? []).filter((e) => isPoint(e.start) && isPoint(e.end) && length(e.start, e.end) > long * 0.04);
   const refs = (m.refs ?? []).filter((r) => isPoint(r.base) && isPoint(r.top) && r.height_cm >= 20 && r.height_cm <= 280 && r.base.y - r.top.y > H * 0.03);
@@ -90,18 +126,21 @@ export function findRoomView(m: Pick<SofaSpot, "edges" | "uprights" | "refs">, W
     .filter((u) => length(u.start, u.end) > long * 0.04);
   if (edges.length < 2 || !refs.length) return null;
 
+  const walls = wallEvidence(m);
   // A reading error of about 3 pixels matters more on a short edge.
   const loose = (a: Point, b: Point) => Math.hypot(1.2 * RAD, (long * 0.002) / length(a, b));
   const cost = (v: RoomView) => {
     const cam = lens(W, H, v), c = Math.cos(v.yaw), s = Math.sin(v.yaw);
-    let sum = ((v.tilt / RAD - 18) / 10) ** 2 + (v.roll / RAD / 1.5) ** 2 + (Math.log(v.zoom) / 0.12) ** 2 + ((v.heightCm - 150) / 15) ** 2;
-    // The caps stop a single wrong edge or object from deciding.
+    let sum = ((v.tilt / RAD - 18) / 10) ** 2 + (v.roll / RAD / 1.5) ** 2 + (Math.log(v.zoom) / 0.12) ** 2 + ((v.heightCm - 155) / 9) ** 2;
+    // The caps stop a single wrong edge or object from deciding. People hold a phone at much the same
+    // height, which says more about the scale than one armrest of an unknown sofa.
     for (const e of edges) sum += Math.min(16, (cam.off(e.start, e.end, e.along === "right" ? [c, s, 0] : [-s, c, 0]) / loose(e.start, e.end)) ** 2);
     for (const u of upright) sum += Math.min(9, (cam.off(u.start, u.end, [0, 0, 1]) / (1.4 * loose(u.start, u.end))) ** 2);
     for (const r of refs) {
       const seen = cam.heightOf(r.base, r.top);
-      sum += seen && seen > 1 ? Math.min(16, (Math.log(seen / r.height_cm) / 0.1) ** 2) : 16;
+      sum += seen && seen > 1 ? Math.min(9, (Math.log(seen / r.height_cm) / 0.15) ** 2) : 9;
     }
+    for (const along of ["left", "right"] as const) if (walls[along].length) sum += fitWall(cam, v, facing(along, v.yaw), walls[along]).cost;
     return sum;
   };
 
@@ -129,7 +168,8 @@ export function findRoomView(m: Pick<SofaSpot, "edges" | "uprights" | "refs">, W
   }
   const cam = lens(W, H, best.v), c = Math.cos(best.v.yaw), s = Math.sin(best.v.yaw);
   const errors = edges.map((e) => cam.off(e.start, e.end, e.along === "right" ? [c, s, 0] : [-s, c, 0]) / RAD).sort((a, b) => a - b);
-  return { view: best.v, errorDeg: errors[errors.length >> 1] };
+  const far = (along: Along) => fitWall(cam, best.v, facing(along, best.v.yaw), walls[along]).far;
+  return { view: best.v, errorDeg: errors[errors.length >> 1], far: { left: far("left"), right: far("right") } };
 }
 
 /** The outline in the photo, or null when the measurements don't make sense. */
@@ -143,22 +183,14 @@ export function computeSofaPlacement(m: SofaSpot, W: number, H: number, size: So
   const unit = (from: Point, to: Point) => { const d = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: (to.x - from.x) / d, y: (to.y - from.y) / d }; };
   const nearest = (score: (d: Point) => number) => directions.reduce((a, b) => (score(b) > score(a) ? b : a));
 
-  /** How far a wall is from the camera, measured straight at it. Null when nothing shows it. */
-  const wallAt = (d: Point, guesses: Point[]): { n: Point; far: number } | null => {
-    const n = { x: -d.y, y: d.x }, along = Math.abs(dot(d, { x: c, y: s })) > 0.7 ? "right" : "left";
-    const far = (points: Array<Point | null>) => points.filter((p): p is Point => p !== null).map((p) => dot(n, p));
-    // The visible foot of the wall is the best evidence. Otherwise known heights and the guessed
-    // hidden points are each a little off in their own way, so the middle one is taken.
-    const foot = far((m.wall_base ?? []).filter((w) => w.along === along && isPoint(w.at)).map((w) => cam.toFloor(w.at)));
-    const marks = far((m.wall_marks ?? []).filter((w) => w.along === along && isPoint(w.at) && w.height_cm >= 0 && w.height_cm <= 110).map((w) => cam.below(w.at, w.height_cm)));
-    const all = (foot.length ? foot : marks.length ? [...marks, ...far(guesses)] : []).sort((a, b) => a - b);
-    if (!all.length) return null;
-    return { n, far: (all[(all.length - 1) >> 1] + all[all.length >> 1]) / 2 };
+  const wallOf = (d: Point) => {
+    const along: Along = Math.abs(dot(d, { x: c, y: s })) > 0.7 ? "right" : "left";
+    return { n: facing(along, found.view.yaw), far: found.far[along] };
   };
-  /** Moves a guessed point, usually hidden behind furniture, onto the wall; its place in the photo stays below the same spot. */
+  /** Moves a guessed point, usually hidden behind furniture, onto the wall, seen in the same direction. */
   const ontoWall = (p: Point, d: Point): Point => {
-    const wall = wallAt(d, [p]), k = wall ? wall.far / dot(wall.n, p) : 1;
-    return k > 0.6 && k < 1.6 ? { x: p.x * k, y: p.y * k } : p;
+    const wall = wallOf(d), k = wall.far === null ? 1 : wall.far / dot(wall.n, p);
+    return k > 0.5 && k < 2 ? { x: p.x * k, y: p.y * k } : p;
   };
 
   let floor: Point[], back: Point[];
@@ -168,12 +200,10 @@ export function computeSofaPlacement(m: SofaSpot, W: number, H: number, size: So
     // Seen from the room, the right arm is the left arm turned a quarter.
     const turned = (d: Point) => ({ x: -d.y, y: d.x });
     const left = nearest((d) => dot(d, unit(guess, l)) + dot(turned(d), unit(guess, r))), right = turned(left);
-    // Each wall that can be seen corrects the corner straight towards or away from that wall.
-    let at = guess;
-    for (const d of [left, right]) {
-      const wall = wallAt(d, [guess]), off = wall ? wall.far - dot(wall.n, at) : 0;
-      if (wall && Math.abs(off) < 120) at = { x: at.x + wall.n.x * off, y: at.y + wall.n.y * off };
-    }
+    // How far left or right the corner is can be read from the photo; the walls tell how far away.
+    let sum = 0, weight = 0;
+    for (const { n, far } of [wallOf(left), wallOf(right)]) if (far !== null) { const near = dot(n, guess); sum += far * near; weight += near * near; }
+    const k = weight ? sum / weight : 1, at = k > 0.5 && k < 2 ? { x: guess.x * k, y: guess.y * k } : guess;
     // Facing the sofa with its short side on the right, the long back runs off to the left.
     const [a, b] = shape.short_side === "right" ? [size.lengthCm, size.widthCm] : [size.widthCm, size.lengthCm];
     const deep = Math.min(Math.max(shape.section_depth_cm || 100, 75), 130, a * 0.8, b * 0.8);
