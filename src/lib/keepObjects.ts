@@ -229,7 +229,9 @@ function forgotten(photo: Pixels, cover: Float32Array, glass: Float32Array, old:
   const map = areas(body, w, new Float32Array(n)), sizes = map.sizes, touch = spread(solid, w, h, 3, true), good = new Set<number>();
   for (let i = 0; i < n; i++) if (body[i] && touch[i] && sizes[map.label[i]] > n * 0.00012) good.add(map.label[i]);
   const add = Uint8Array.from(map.label, (l) => (l && good.has(l) ? 1 : 0));
-  const all = spread(spread(Uint8Array.from(add, (v, i) => (v || solid[i] ? 1 : 0)), w, h, 3, true), w, h, 3, false), near = spread(add, w, h, 4, true);
+  // Notches and small holes beside a recovered piece belong to it too.
+  const notch = Math.round(w * 0.0075);
+  const all = spread(spread(Uint8Array.from(add, (v, i) => (v || solid[i] ? 1 : 0)), w, h, notch, true), w, h, notch, false), near = spread(add, w, h, notch, true);
   const soft = blur(blur(Float32Array.from(all, (v, i) => (v && (near[i] || solid[i]) ? 1 : 0)), w, h, 1), w, h, 1);
   return soft.map((v, i) => (near[i] ? clamp((v - 0.35) / 0.3, 0, 1) : 0));
 }
