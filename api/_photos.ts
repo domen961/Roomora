@@ -98,7 +98,7 @@ export async function pickPhotos(photos: Photo[], product: PhotoContext): Promis
       { type: "text", text:
         `Choose the main photo of the product, using everything the page says. Pages also contain photos of other colours, other versions, other sizes and completely different products. The first photo is nearly always the product itself. First describe every photo, then choose. Keep each description under 12 words.
 Return {
-  "photos": [{"photo": number, "colour": "exact colour of each main part", "version": "what tells versions apart: armrests or none, shape of the headboard, legs and base, number of seats", "size": "matches", "other" or "unclear", "angle": "front | side | back | corner | top | detail", "opened": true if anything is extended, lifted, reclined or folded out, "this_product": false if the material or design doesn't fit the name, the description and the first photo, "whole": true if the entire product is in view, "clear": false if other furniture or objects stand in front of it, or if it is a brochure page or has text or drawings on it}],
+  "photos": [{"photo": number, "colour": "exact colour of each main part", "version": "what tells versions apart: armrests or none, shape of the headboard, legs and base, number of seats", "size": "matches", "other" or "unclear", "angle": "front | side | back | corner | top | detail", "opened": true if anything is extended, lifted, reclined or folded out, "this_product": false if the material or design doesn't fit the name, the description and the first photo, "whole": true if the entire product is in view, "base_hidden": true if the legs or base can't be seen well, for example in a view from the end or from above, "no_mattress": true for a bed without its mattress, "clear": false if other furniture or objects stand in front of it, or if it is a brochure page or has text or drawings on it}],
   "best": number of the main photo,
   "same_item": [numbers of the other photos where colour AND version are identical to the main photo]
 }
@@ -110,12 +110,17 @@ same_item: compare your own descriptions. A different colour, or armrests in one
 
     const info   = (n: number) => answer.photos?.find((p: any) => p.photo === n);
     const usable = (n: number) => !!shown[n - 1] && !!info(n) && info(n).whole !== false && info(n).this_product !== false;
-    const best   = usable(answer.best) ? answer.best as number : 1;
+    const flawed = (n: number) => info(n)?.base_hidden === true || info(n)?.no_mattress === true;
+    const first  = usable(answer.best) ? answer.best as number : 1;
+    // Claude sometimes prefers a tidy photo that hides the legs, or a bed without its mattress.
+    const better = !flawed(first) ? undefined : [...(answer.same_item ?? []) as number[]].sort((a, b) => a - b)
+      .find((n) => usable(n) && !flawed(n) && info(n).opened !== true && info(n).size !== "other");
+    const best   = better ?? first;
     // One right photo beats several that disagree, so each extra one has to be the same item.
     // It also has to show another side: near-copies of the main photo tell the image AI nothing.
     const angles = new Set([info(best)?.angle]);
-    const others = [...new Set<number>(answer.same_item ?? [])]
-      .filter((n) => n !== best && usable(n) && info(n).opened !== true && info(n).size !== "other" && info(n).clear !== false)
+    const others = [...new Set<number>([first, ...(answer.same_item ?? [])])]
+      .filter((n) => n !== best && usable(n) && info(n).no_mattress !== true && info(n).opened !== true && info(n).size !== "other" && info(n).clear !== false)
       .filter((n) => !angles.has(info(n).angle) && !!angles.add(info(n).angle))
       .slice(0, MAX_PHOTOS - 1);
     const same = await Promise.all(others.map((n) => sameItem(shown[best - 1], shown[n - 1]).catch(() => false)));
