@@ -98,12 +98,12 @@ export async function pickPhotos(photos: Photo[], product: PhotoContext): Promis
       { type: "text", text:
         `Choose the main photo of the product, using everything the page says. Pages also contain photos of other colours, other versions, other sizes and completely different products. The first photo is nearly always the product itself. First describe every photo, then choose. Keep each description under 12 words.
 Return {
-  "photos": [{"photo": number, "colour": "exact colour of each main part", "version": "what tells versions apart: armrests or none, shape of the headboard, legs and base, number of seats", "size": "matches", "other" or "unclear", "angle": "front | side | back | corner | top | detail", "opened": true if anything is extended, lifted, reclined or folded out, "this_product": false if the material or design doesn't fit the name, the description and the first photo, "whole": true if the entire product is in view, "clear": true if nothing stands in front of it}],
+  "photos": [{"photo": number, "colour": "exact colour of each main part", "version": "what tells versions apart: armrests or none, shape of the headboard, legs and base, number of seats", "size": "matches", "other" or "unclear", "angle": "front | side | back | corner | top | detail", "opened": true if anything is extended, lifted, reclined or folded out, "this_product": false if the material or design doesn't fit the name, the description and the first photo, "whole": true if the entire product is in view, "clear": false if other furniture or objects stand in front of it, or if it is a brochure page or has text or drawings on it, "empty": false if decorations, dishes or other loose things lie on it}],
   "best": number of the main photo,
   "same_item": [numbers of the other photos where colour AND version are identical to the main photo]
 }
 size: does this photo show the version with the size above? Judge by the proportions (how long it looks compared with its height, allowing for the camera angle), the number of seats or sides, and sizes in the file name. "other" only when it clearly is a longer, shorter or differently shaped version.
-Main photo: the whole product in the version and size described above, seen from the front or slightly from the side, not covered, preferably on a plain background instead of in a furnished room. The furniture must look the way it normally stands in a room: tables not extended, footrests in, sofa beds folded up, bed storage shut. An opened one is still better than another product. Never a close-up, material sample, drawing or size chart.
+Main photo: the whole product in the version and size described above, seen from the front or slightly from the side, not covered, preferably on a plain background instead of in a furnished room. If two photos are equally good, take the one where the product is empty. The furniture must look the way it normally stands in a room: tables not extended, footrests in, sofa beds folded up, bed storage shut. An opened one is still better than another product. Never a close-up, material sample, drawing or size chart.
 same_item: compare your own descriptions. A different colour, or armrests in one photo and none in the other, is not the same item. When unsure leave it out.` },
     ]));
     console.log("photo choice:", JSON.stringify(answer));
@@ -112,8 +112,11 @@ same_item: compare your own descriptions. A different colour, or armrests in one
     const usable = (n: number) => !!shown[n - 1] && !!info(n) && info(n).whole !== false && info(n).this_product !== false;
     const best   = usable(answer.best) ? answer.best as number : 1;
     // One right photo beats several that disagree, so each extra one has to be the same item.
+    // It also has to show another side: near-copies of the main photo tell the image AI nothing.
+    const angles = new Set([info(best)?.angle]);
     const others = [...new Set<number>(answer.same_item ?? [])]
-      .filter((n) => n !== best && usable(n) && info(n).opened !== true && info(n).size !== "other")
+      .filter((n) => n !== best && usable(n) && info(n).opened !== true && info(n).size !== "other" && info(n).clear !== false)
+      .filter((n) => !angles.has(info(n).angle) && !!angles.add(info(n).angle))
       .slice(0, MAX_PHOTOS - 1);
     const same = await Promise.all(others.map((n) => sameItem(shown[best - 1], shown[n - 1]).catch(() => false)));
     return [best, ...others.filter((_, i) => same[i])].map((n) => n - 1);
