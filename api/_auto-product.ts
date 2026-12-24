@@ -101,31 +101,46 @@ async function fetchPhoto(url: string, pageUrl: string): Promise<Photo | null> {
   }
 }
 
+const showPhotos = (photos: Photo[]) => photos.flatMap((p, i) => [
+  { type: "text", text: `Photo ${i + 1}:` },
+  { type: "image", source: { type: "base64", media_type: p.mimeType, data: p.bytes.toString("base64") } },
+]);
+
+/** Looks at two photos on their own; among five, a different colour is sometimes overlooked. */
+async function sameItem(a: Photo, b: Photo): Promise<boolean> {
+  const text = await askClaudeForJson([
+    ...showPhotos([a, b]),
+    { type: "text", text:
+      `Both photos show the same model of furniture, usually from different angles. Is it also the same colour, with the same parts?
+Return {"colour_1": "colour of the upholstery or top, and of the legs or base", "colour_2": "the same for photo 2", "same_colour": true or false, "armrests_1": true or false, "armrests_2": true or false}
+Slightly different lighting is still the same colour.` },
+  ]);
+  const answer = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] ?? "{}");
+  return answer.same_colour === true && answer.armrests_1 === answer.armrests_2;
+}
+
 /** The best photo for placing the product in a room, and a second one of exactly the same item if there is one. */
-async function pickPhotos(photos: Photo[], name: string): Promise<Photo[]> {
+async function pickPhotos(photos: Photo[], name: string, description: string): Promise<Photo[]> {
   if (photos.length < 2) return photos;
   try {
     const text = await askClaudeForJson([
-      ...photos.flatMap((p, i) => [
-        { type: "text", text: `Photo ${i + 1}:` },
-        { type: "image", source: { type: "base64", media_type: p.mimeType, data: p.bytes.toString("base64") } },
-      ]),
+      ...showPhotos(photos),
       { type: "text", text:
-        `These photos are from the shop page of "${name}". Shops mix photos of other colours and other versions into one page. First describe every photo, then choose.
+        `These photos are from the shop page of "${name}" (${description}), in page order. Pages also contain photos of other colours, other versions and completely different products. The first photo is nearly always the product itself. First describe every photo, then choose.
 Return {
-  "photos": [{"photo": number, "colour": "exact colour of each main part", "version": "what tells versions apart: armrests or none, shape of the headboard, legs and base, number of seats, open or closed", "whole": true if the entire product is in view, "clear": true if nothing stands in front of it}],
+  "photos": [{"photo": number, "colour": "exact colour of each main part", "version": "what tells versions apart: armrests or none, shape of the headboard, legs and base, number of seats", "opened": true if anything is extended, lifted, reclined or folded out, "this_product": false if the material or design doesn't fit the name, the description and the first photo, "whole": true if the entire product is in view, "clear": true if nothing stands in front of it}],
   "best": number of the photo that best shows the product the name describes,
   "same_item": [numbers of the other photos where colour AND version are identical to the best photo]
 }
-Best: the whole product, seen from the front or slightly from the side, not covered, preferably on a plain background instead of in a furnished room. An extendable table should be closed, a recliner or sofa bed not folded out. Never a close-up, material sample, drawing or size chart.
+Best: the whole product, seen from the front or slightly from the side, not covered, preferably on a plain background instead of in a furnished room. The furniture must look the way it normally stands in a room: tables not extended, footrests in, sofa beds folded up, bed storage shut. An opened one is still better than another product. Never a close-up, material sample, drawing or size chart.
 same_item: compare your own descriptions. A different colour, or armrests in one photo and none in the other, is not the same item. When unsure leave it out.` },
     ]);
     const answer = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] ?? "{}");
-    const whole  = (n: number) => answer.photos?.find((p: any) => p.photo === n)?.whole !== false;
+    const usable = (n: number) => !!answer.photos?.find((p: any) => p.photo === n && p.whole !== false && p.this_product !== false);
     // One right photo beats two that disagree, so the second is only used when it's the same item.
-    const second = (answer.same_item ?? []).find((n: number) => n !== answer.best && whole(n));
-    const picked = [photos[answer.best - 1], photos[second - 1]].filter(Boolean);
-    if (picked.length) return picked;
+    const second = (answer.same_item ?? []).find((n: number) => n !== answer.best && usable(n) && !answer.photos.some((p: any) => p.photo === n && p.opened === true));
+    const best = photos[(usable(answer.best) ? answer.best : 1) - 1], other = photos[second - 1];
+    if (best) return other && await sameItem(best, other).catch(() => false) ? [best, other] : [best];
   } catch (err) {
     console.error("auto-product: photo choice failed, using the first photo", err);
   }
@@ -133,8 +148,8 @@ same_item: compare your own descriptions. A different colour, or armrests in one
 }
 
 /** Saves the photos, which is what makes a product visible to visitors and to the shop. */
-async function finish(shopId: string, id: string, name: string, photos: Photo[]) {
-  const picked = await pickPhotos(photos, name);
+async function finish(shopId: string, id: string, name: string, description: string, photos: Photo[]) {
+  const picked = await pickPhotos(photos, name, description);
   const base = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const urls = await Promise.all(picked.map(async (p, i) => {
     // Same places as photos saved from the admin, so editing and deleting work the same.
@@ -166,7 +181,7 @@ export async function addAutoProduct(input: any, ownHost: string): Promise<Reply
   if (!allowed) return fail(403, "wrong_site");
 
   const id = await autoProductId(shopId, url);
-  const [known] = await (await db(`/rest/v1/products?id=eq.${id}&select=name,image_0,source_read_at,source_attempts`)).json() as any[];
+  const [known] = await (await db(`/rest/v1/products?id=eq.${id}&select=name,description,image_0,source_read_at,source_attempts`)).json() as any[];
   if (known?.image_0) return { status: 200, body: { productId: id } };   // never changed from here
   const today = !!known && Date.now() - Date.parse(known.source_read_at) < DAY_MS;
 
@@ -177,7 +192,7 @@ export async function addAutoProduct(input: any, ownHost: string): Promise<Reply
       return m && isUsablePhoto(m[1]) ? { mimeType: m[1], bytes: Buffer.from(m[2], "base64") } : null;
     }).filter((p: Photo | null): p is Photo => !!p && p.bytes.length <= MAX_PHOTO_BYTES);
     if (!photos.length) return fail(422, "no_photos");
-    await finish(shopId, id, known.name, photos);
+    await finish(shopId, id, known.name, known.description, photos);
     return { status: 200, body: { productId: id } };
   }
 
@@ -237,6 +252,6 @@ export async function addAutoProduct(input: any, ownHost: string): Promise<Reply
 
   const photos = (await Promise.all(data.imageUrls.map((u) => fetchPhoto(u, url)))).filter((p): p is Photo => !!p);
   if (!photos.length) return { status: 200, body: { productId: id, photos: data.imageUrls.slice(0, 4) } };
-  await finish(shopId, id, data.name, photos);
+  await finish(shopId, id, data.name, data.description, photos);
   return { status: 200, body: { productId: id } };
 }
