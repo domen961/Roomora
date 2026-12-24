@@ -2,6 +2,7 @@
 // fully removed — no client-exposed key, no Google dependency.
 import { MAX_PHOTOS, withoutCopies } from "./productPhotos";
 import { computePlacement, drawPlacementGuide, type PlacementSpot } from "./placementGuide";
+import { computeSofaPlacement, drawSofaGuide, type SofaShape, type SofaSpot } from "./sofaGuide";
 import { keepRoom, type ProductInPlace } from "./keepRoom";
 
 
@@ -369,6 +370,67 @@ async function buildGuide(roomResized: string, kind: GuidedKind, dims?: ProductD
       area: { left: l0 - dx, right: r0 + dx, top: t0 - dy, bottom: b0 + dy },
     };
   } catch {
+    return null;
+  }
+}
+
+const knownSofaSpots = new Map<string, SofaSpot>();
+const knownShapes = new Map<string, SofaShape>();
+const remember = <T,>(known: Map<string, T>, key: string, value: T, most: number) => {
+  if (known.size >= most) known.delete(known.keys().next().value!);
+  known.set(key, value);
+};
+
+async function askPlace<T>(body: object): Promise<T | null> {
+  const res = await fetch("/api/claude-place", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  return res.ok ? (await res.json()) as T | null : null;
+}
+
+async function findSofaSpot(roomResized: string): Promise<SofaSpot | null> {
+  const known = knownSofaSpots.get(roomResized);
+  if (known) return known;
+  const room = await loadImage(roomResized);
+  const sent = await loadImage(await resizeImage(roomResized, 1536, 1536, 0.9));
+  const m = await askPlace<SofaSpot>({ imageDataUrl: sent.src, width: sent.width, height: sent.height, kind: "sofa" });
+  if (!m) return null;
+  const k = room.width / sent.width, up = (p: { x: number; y: number }) => ({ x: p.x * k, y: p.y * k });
+  const spot: SofaSpot = {
+    floor_visible: m.floor_visible,
+    edges: m.edges.map((e) => ({ ...e, start: up(e.start), end: up(e.end) })),
+    uprights: m.uprights.map((u) => ({ start: up(u.start), end: up(u.end) })),
+    refs: m.refs.map((r) => ({ ...r, base: up(r.base), top: up(r.top) })),
+    corner: up(m.corner), corner_left: up(m.corner_left), corner_right: up(m.corner_right),
+    back_left: up(m.back_left), back_right: up(m.back_right),
+  };
+  remember(knownSofaSpots, roomResized, spot, 3);
+  return spot;
+}
+
+async function findSofaShape(photos: string[], length: number, width: number): Promise<SofaShape | null> {
+  if (!photos.length) return null;
+  const key = [length, width, ...photos].join("|"), known = knownShapes.get(key);
+  if (known) return known;
+  const shape = await askPlace<SofaShape>({ photos: photos.slice(0, 4), kind: "sofa", width: length, height: width });
+  if (shape) remember(knownShapes, key, shape, 5);
+  return shape;
+}
+
+/** Like buildGuide, for sofas: along the walls of the room, and L-shaped for a corner sofa. */
+async function buildSofaGuide(roomResized: string, photos: Promise<string[]>, dims?: ProductDimensions): Promise<string | null> {
+  if (!dims?.length_cm || !dims.width_cm) return null;
+  const lengthCm = Math.max(dims.length_cm, dims.width_cm), widthCm = Math.min(dims.length_cm, dims.width_cm);
+  try {
+    const [spot, shape] = await Promise.all([findSofaSpot(roomResized), photos.then((p) => findSofaShape(p, lengthCm, widthCm))]);
+    if (!spot || !shape) return null;
+    const room = await loadImage(roomResized);
+    // Shops often leave the height out; then the photo's proportions decide.
+    const heightCm = dims.height_cm || Math.min(Math.max(shape.height_cm || 85, 60), 115);
+    const box = computeSofaPlacement(spot, room.width, room.height, { lengthCm, widthCm, heightCm }, shape);
+    return box && drawSofaGuide(box, room.width, room.height);
+  } catch (err) {
+    console.warn("[Furora] sofa position failed:", err);
     return null;
   }
 }
@@ -777,20 +839,24 @@ export async function placeInRoom(
   const isSofa = eraseLabel === "sofa";
   const isChair = eraseLabel === "chair";
 
-  const [measurement, productResized, guide, closeUp] = await Promise.all([
+  const products = (async () => {
+    const urls = await withoutCopies(await Promise.all(productImages.slice(0, MAX_PHOTOS).map(toDataUrl)));
+    // The main photo sets the look; extra angles can be smaller.
+    const prepared = await Promise.all(urls.map((img, i) =>
+      i === 0 ? prepareProductImage(img, MAIN_PHOTO_SIZE, MAIN_PHOTO_SIZE, 0.92) : prepareProductImage(img, 768, 768, 0.9)));
+    return eraseLabel === "table" ? closedPhotosOnly(prepared) : prepared;
+  })();
+  const [measurement, productResized, areaGuide, sofaMarkup, closeUp] = await Promise.all([
     measureRoom(roomResized),
-    (async () => {
-      const urls = await withoutCopies(await Promise.all(productImages.slice(0, MAX_PHOTOS).map(toDataUrl)));
-      // The main photo sets the look; extra angles can be smaller.
-      const prepared = await Promise.all(urls.map((img, i) =>
-        i === 0 ? prepareProductImage(img, MAIN_PHOTO_SIZE, MAIN_PHOTO_SIZE, 0.92) : prepareProductImage(img, 768, 768, 0.9)));
-      return eraseLabel === "table" ? closedPhotosOnly(prepared) : prepared;
-    })(),
+    products,
     // Tables and chairs: decide position, angle and size here instead of leaving it to the model.
     eraseLabel === "table" || isChair ? buildGuide(roomResized, isChair ? "chair" : "table", dimensions) : Promise.resolve(null),
+    isSofa ? buildSofaGuide(roomResized, products, dimensions) : Promise.resolve(null),
     // Upholstery only: a table's grain and shape are clear enough from the photo itself.
     isSofa || isChair ? toDataUrl(productImages[0] ?? "").then((url) => materialCloseUp(url, 1024)).catch(() => null) : Promise.resolve(null),
   ]);
+
+  const markup = areaGuide?.markup ?? sofaMarkup;
 
   const scaleNote = buildScaleNote(measurement, dimensions, category ?? eraseLabel);
   console.log(`[Furora] scale: refs=${JSON.stringify(measurement?.visible_refs ?? null)} ·${scaleNote || " (none)"}`);
@@ -810,7 +876,7 @@ export async function placeInRoom(
     : "";
   const refCount = productResized.length;
 
-  console.log(`[Furora] position guide: ${guide ? "yes" : "no"}`);
+  console.log(`[Furora] position guide: ${markup ? "yes" : "no"}`);
 
   // A chair copied straight from a front-on shop photo looks pasted in, so it always gets a turn.
   const turnText = `The reference photo may show the ${productLabel} straight from the front: do not copy that view. Turn the real object and draw it as this room's camera sees it: from slightly above, in a three-quarter view with its front, one side and the depth of the seat visible, and all legs standing on the floor in the room's perspective.`;
@@ -818,7 +884,10 @@ export async function placeInRoom(
     ? `Place the ${productLabel} exactly inside the box drawn over the first image. The BLUE outline is the area of floor it stands on: its feet stand at the corners of that outline. The RED lines are the sides and top of the box: the highest point of the ${productLabel} touches the top. The GREEN arrow lies on the floor and points where the FRONT of the seat faces; the backrest is on the opposite side. Position, angle and size are measured and final. If a chair already stands inside the box, erase it completely and restore the floor behind it. The coloured lines are instructions only: none of them may be visible in the finished photo.`
     : `Place the ${productLabel} on the open floor nearest to the centre of the photo, standing free with clear floor around it, turned about 35 degrees away from the camera. If a full-size chair already stands there, erase it completely and restore the floor behind it.`)
     + ` Every other chair in the room, including children's chairs, stays untouched. ${turnText}`;
-  const positionText = (guided: boolean) => isChair ? chairText(guided) : guided
+  const sofaText =
+    `Erase the old ${eraseLabel} completely${sectionalClause} Restore the floor and walls behind it. Then place the ${productLabel} exactly where the outline drawn over the first image shows. The BLUE outline is the area of floor it covers: its outer edges at floor level run along the blue lines on every side and fill the outline from end to end. The RED panels stand upright on the outer back edge of that area: the back of the ${productLabel} stands against them, and its highest point reaches their top edge. A side that has no backrest in the reference photo stays without one. ` +
+    `PERSPECTIVE: the outline follows the room's walls and floorboards exactly. Every long straight line of the ${productLabel} (front edge, base, seat seams, top of the back) runs parallel to the blue lines on its own side, so it shares the vanishing points of the walls; do not carry over the perspective of the reference photo. Where furniture or objects in the room stand in front of the outline, they stay and hide that part of the ${productLabel}: do not shorten, shift or turn it to avoid them. Position, angle and size are measured and final, even where the old ${eraseLabel} was larger or smaller. The coloured lines are instructions only: none of them may be visible in the finished photo.`;
+  const positionText = (guided: boolean) => isChair ? chairText(guided) : guided && isSofa ? sofaText : guided
     ? `If a ${eraseLabel} already stands where the outline is, erase it completely, together with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. Place the ${productLabel} exactly where the outline drawn over the first image shows. The RED outline is the rectangle its top surface fills, at its real height; the BLUE outline is the area of floor directly below it. The top touches all four sides of the red outline, its long side runs along the long sides of the outline, and its base stands centered inside the blue outline. Position, angle and size are measured and final: do not move, rotate, enlarge or shrink it. The coloured lines are instructions only: none of them may be visible in the finished photo.`
     : `Replace the existing ${eraseLabel} in the room with the ${productLabel}. Erase the old ${eraseLabel} completely${sectionalClause} and place the ${productLabel} in the same spot — against the same wall, centered on the footprint the old ${eraseLabel} occupied. ORIENTATION: rotate it to match the old ${eraseLabel} exactly — its back flush and parallel to the wall behind it, squared to the room so it runs parallel to that wall and perpendicular to the side walls, aligned with the floorboards and the floor/wall lines. Do NOT angle or twist it out into the room.`;
   const sizeText = (guided: boolean) => guided ? "" : `${dimNote}${scaleNote}`;
@@ -861,9 +930,9 @@ export async function placeInRoom(
   // OpenAI now and then answers "No actionable edit annotations were found" to a perfectly good
   // outline. Try once more, then place without it: a less exact picture beats an error.
   const render = async (): Promise<string> => {
-    for (let attempt = 1; guide && attempt <= 2; attempt++) {
+    for (let attempt = 1; markup && attempt <= 2; attempt++) {
       try {
-        return await generateImage(promptText(true), images, size, "medium", { model: PLACEMENT_MODEL, markup: guide.markup });
+        return await generateImage(promptText(true), images, size, "medium", { model: PLACEMENT_MODEL, markup });
       } catch (err) {
         if (!/edit annotations/i.test(String(err))) throw err;
         console.warn(`[Furora] outline not recognised (attempt ${attempt})`);
@@ -874,8 +943,8 @@ export async function placeInRoom(
 
   // One retry when the furniture can't be found: nothing changed, or it is a different room.
   // Colours are matched for chairs only: a table's wood is too easily confused with the floor.
-  const product = isChair && guide && productResized[0]
-    ? { photo: await loadImage(productResized[0]), ...guide.area } : undefined;
+  const product = isChair && areaGuide && productResized[0]
+    ? { photo: await loadImage(productResized[0]), ...areaGuide.area } : undefined;
   let raw = await render();
   let restored = await restoreRoom(raw, origImg, product);
   if (!restored) {

@@ -4,6 +4,9 @@
 // placementGuide.ts uses to work out the camera. Claude is accurate with pixel positions of the
 // image it sees, not percentages, so the client sends the photo at most 1536px (never resized).
 //
+// For a sofa it returns lines along the walls instead of one spot (used by sofaGuide.ts), and with
+// { photos, kind: "sofa" } the shape of the sofa in the shop's photos.
+//
 // With { photos } instead, it tells which product photos show an extendable table closed. Shops
 // mix photos of the closed and the extended table; sending both to the image model makes it draw
 // a random length in between. (Same file because Vercel's Hobby plan allows 12 functions.)
@@ -61,6 +64,63 @@ const closedPrompt = (count: number) => `These ${count} photos show the same tab
 
 Look at the seams across the top: a closed extendable table usually has one seam in the middle or none; an extended one has two or more seams with a panel between them. Also compare how long the top is relative to the base, allowing for the camera angle. If the table is the same length in every photo, mark every photo "closed". Use "unclear" only if the top cannot be judged, for example in a close-up.`;
 
+const line = {
+  type: "object",
+  properties: { start: point, end: point },
+  required: ["start", "end"],
+  additionalProperties: false,
+};
+const sofaSchema = {
+  type: "object",
+  properties: {
+    floor_visible: { type: "boolean" },
+    edges: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { along: { type: "string", enum: ["left", "right"] }, start: point, end: point },
+        required: ["along", "start", "end"],
+        additionalProperties: false,
+      },
+    },
+    uprights: { type: "array", items: line },
+    refs: schema.properties.refs,
+    corner: point, corner_left: point, corner_right: point, back_left: point, back_right: point,
+  },
+  required: ["floor_visible", "edges", "uprights", "refs", "corner", "corner_left", "corner_right", "back_left", "back_right"],
+  additionalProperties: false,
+};
+const shapeSchema = {
+  type: "object",
+  properties: {
+    shape: { type: "string", enum: ["straight", "corner", "other"] },
+    short_side: { type: "string", enum: ["left", "right", "none"] },
+    section_depth_cm: { type: "number" },
+    height_cm: { type: "number" },
+  },
+  required: ["shape", "short_side", "section_depth_cm", "height_cm"],
+  additionalProperties: false,
+};
+
+const shapePrompt = (size: string) => `These shop photos show one sofa; the first is the main photo.${size ? ` It measures ${size} cm overall.` : ""}
+
+- shape: "straight" for a sofa in one line, "corner" for an L-shape with exactly two sides (a long chaise at one end counts), "other" for a U-shape, a round sofa or anything else.
+- short_side: for a corner sofa, the end at which the SHORTER side comes forward, as seen by someone standing in front of the sofa and looking at its seats. Allow for perspective: the side coming towards the camera looks longer than it is. "none" for the other shapes.
+- section_depth_cm: how deep one side is from its back to the front of its seat, judged from the overall size.
+- height_cm: total height from the floor to the top of the back cushions, judged from the overall size.`;
+
+const sofaPrompt = (width: number, height: number) => `This room photo is ${width}x${height} pixels. A new sofa will replace the old one, standing with its back against the wall. Return every position as pixel coordinates of this image (x to the right, y down, origin top-left). Precision matters: the lines decide the angle at which the sofa is drawn.
+
+The room has two wall directions at a right angle to each other. Picture the room corner behind the sofa: "left" is the wall that runs from that corner to the left in the photo, "right" the wall that runs from it to the right. If only one wall can be seen, call it "right"; "left" is then the direction at a right angle to it.
+
+- floor_visible: false if there is no usable floor in the photo.
+- edges: 4 to 8 long, straight edges that are LEVEL in reality and run exactly parallel to one of the two walls, at any height: window sill, window or picture frame top and bottom, rows of bricks, skirting board, radiator, floorboard joints, the front of built-in furniture. Give at least two for each direction where possible, some high and some low in the photo. For each, two points exactly on the edge, as far apart as it stays clearly visible. Leave out blankets, cushions, loose furniture that may stand at an angle, and anything curved.
+- uprights: 1 to 4 edges that are vertical in reality (door frame, window frame, wall corner), start at the bottom, end at the top.
+- refs: 2 to 5 upright objects whose real height you know well and whose bottom touches the floor in clear view. For each: height_cm, base = the point where one vertical edge meets the floor, top = the top of that SAME vertical edge. Good choices: door frame about 205, dining table about 75, coffee table about 45, sofa armrest about 60, floor-standing speaker about 100. Leave out anything whose base is hidden or whose height you would be guessing.
+- corner: where a corner sofa would have its outer back corner, ON THE FLOOR. If the old sofa is a corner sofa, use the floor point where its two backs meet; otherwise the room corner nearest to it. It is usually hidden behind furniture: work out where the two lines between wall and floor meet.
+- corner_left, corner_right: ON THE FLOOR, one point further along the left wall and one further along the right wall, both starting from corner.
+- back_left, back_right: ON THE FLOOR, the left and right end of the stretch of wall that a straight sofa's back would stand along, normally the longest straight back of the old sofa. The new sofa is centred between them.`;
+
 const parseImage = (dataUrl: unknown) => String(dataUrl ?? "").match(/^data:([^;]+);base64,(.+)$/);
 const imageBlock = (m: RegExpMatchArray) =>
   ({ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } });
@@ -108,6 +168,17 @@ export default async function handler(req: any, res: any) {
   const { imageDataUrl, width, height, photos, kind } = req.body as
     { imageDataUrl?: string; width?: number; height?: number; photos?: string[]; kind?: string };
 
+  if (photos && kind === "sofa") {
+    const images = Array.isArray(photos) ? photos.map(parseImage).filter((m) => m !== null) : [];
+    if (images.length < 1 || images.length > 4 || images.length !== photos.length)
+      return res.status(400).json({ error: "Expected 1 to 4 photos" });
+    const size = [width, height].every((n) => Number.isFinite(n)) ? `${width} x ${height}` : "";
+    return res.json(await ask(key, "claude-sofa-shape", "low", shapeSchema, [
+      ...images.flatMap((m, i) => [{ type: "text", text: `Photo ${i + 1}:` }, imageBlock(m)]),
+      { type: "text", text: shapePrompt(size) },
+    ]));
+  }
+
   if (photos) {
     const images = Array.isArray(photos) ? photos.map(parseImage).filter((m) => m !== null) : [];
     if (images.length < 2 || images.length > 4 || images.length !== photos.length)
@@ -121,6 +192,9 @@ export default async function handler(req: any, res: any) {
   const match = parseImage(imageDataUrl);
   if (!match || !Number.isInteger(width) || !Number.isInteger(height))
     return res.status(400).json({ error: "Missing or invalid image" });
+
+  if (kind === "sofa")
+    return res.json(await ask(key, "claude-place-sofa", "medium", sofaSchema, [imageBlock(match), { type: "text", text: sofaPrompt(width!, height!) }]));
 
   const item = kind === "chair" ? "chair" : "table";
   const spotText = item === "chair"
