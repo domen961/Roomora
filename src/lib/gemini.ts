@@ -2,7 +2,7 @@
 // fully removed — no client-exposed key, no Google dependency.
 import { MAX_PHOTOS, withoutCopies } from "./productPhotos";
 import { computePlacement, drawPlacementGuide, type PlacementSpot } from "./placementGuide";
-import { keepRoom } from "./keepRoom";
+import { keepRoom, type ProductInPlace } from "./keepRoom";
 
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -289,8 +289,11 @@ async function closedPhotosOnly(photos: string[]): Promise<string[]> {
   return photos.filter((_, i) => keep.includes(i));
 }
 
+/** The drawn box, and the part of the photo it covers. */
+interface Guide { markup: string; area: Omit<ProductInPlace, "photo"> }
+
 /** Draws where the furniture goes, or returns null when the room couldn't be measured well enough. */
-async function buildGuide(roomResized: string, kind: GuidedKind, dims?: ProductDimensions): Promise<string | null> {
+async function buildGuide(roomResized: string, kind: GuidedKind, dims?: ProductDimensions): Promise<Guide | null> {
   if (kind === "table" && (!dims?.length_cm || !dims.width_cm || !dims.height_cm)) return null;
   try {
     const spot = await findSpot(roomResized, kind);
@@ -300,7 +303,14 @@ async function buildGuide(roomResized: string, kind: GuidedKind, dims?: ProductD
     const box = computePlacement(spot, room.width, room.height, kind === "chair"
       ? { lengthCm: w || l || USUAL_CHAIR.across, widthCm: (w && l) || USUAL_CHAIR.deep, heightCm: h || USUAL_CHAIR.height }
       : { lengthCm: Math.max(l!, w!), widthCm: Math.min(l!, w!), heightCm: h! }, kind);
-    return box ? drawPlacementGuide(box, room.width, room.height) : null;
+    if (!box) return null;
+    // A little room around the box: armrests and legs may stick out.
+    const xs = [...box.top, ...box.floor].map((p) => p.x / room.width), ys = [...box.top, ...box.floor].map((p) => p.y / room.height);
+    const l0 = Math.min(...xs), r0 = Math.max(...xs), t0 = Math.min(...ys), b0 = Math.max(...ys), dx = (r0 - l0) * 0.08, dy = (b0 - t0) * 0.08;
+    return {
+      markup: drawPlacementGuide(box, room.width, room.height),
+      area: { left: l0 - dx, right: r0 + dx, top: t0 - dy, bottom: b0 + dy },
+    };
   } catch {
     return null;
   }
@@ -793,7 +803,7 @@ export async function placeInRoom(
   const render = async (): Promise<string> => {
     for (let attempt = 1; guide && attempt <= 2; attempt++) {
       try {
-        return await generateImage(promptText(true), images, size, "medium", { model: PLACEMENT_MODEL, markup: guide });
+        return await generateImage(promptText(true), images, size, "medium", { model: PLACEMENT_MODEL, markup: guide.markup });
       } catch (err) {
         if (!/edit annotations/i.test(String(err))) throw err;
         console.warn(`[Furora] outline not recognised (attempt ${attempt})`);
@@ -803,12 +813,15 @@ export async function placeInRoom(
   };
 
   // One retry when the furniture can't be found: nothing changed, or it is a different room.
+  // Colours are matched for chairs only: a table's wood is too easily confused with the floor.
+  const product = isChair && guide && productResized[0]
+    ? { photo: await loadImage(productResized[0]), ...guide.area } : undefined;
   let raw = await render();
-  let restored = await restoreRoom(raw, origImg);
+  let restored = await restoreRoom(raw, origImg, product);
   if (!restored) {
     console.warn(`[Furora] no new furniture found in the picture — retrying once`);
     raw = await render().catch(() => raw);
-    restored = await restoreRoom(raw, origImg);
+    restored = await restoreRoom(raw, origImg, product);
   }
 
   // Keep the rendered resolution even when the uploaded photo was smaller.
@@ -817,9 +830,9 @@ export async function placeInRoom(
 }
 
 /** Puts the original photo back around the furniture. Null when no furniture was found. */
-async function restoreRoom(picture: string, original: HTMLImageElement): Promise<string | null> {
+async function restoreRoom(picture: string, original: HTMLImageElement, product?: ProductInPlace): Promise<string | null> {
   try {
-    const canvas = keepRoom(original, await loadImage(picture));
+    const canvas = keepRoom(original, await loadImage(picture), product);
     console.log(`[Furora] original room restored: ${canvas ? "yes" : "no"}`);
     return canvas ? canvas.toDataURL("image/jpeg", 0.95) : null;
   } catch (err) {

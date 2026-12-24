@@ -9,6 +9,8 @@
  * Known limit: a thing touching the furniture that the model changed too counts as part of it.
  */
 
+import { colourShift, productColours, toLab, toRgb } from "./matchColour";
+
 /** Colours as 0–255 numbers, three per pixel. */
 export interface Pixels { width: number; height: number; rgb: Float32Array }
 
@@ -227,13 +229,67 @@ function readPixels(img: CanvasImageSource, w: number, h: number): Pixels {
   return { width: w, height: h, rgb };
 }
 
-/** The generated picture with the original photo restored around the furniture, or null. */
-export function keepRoom(original: HTMLImageElement, generated: HTMLImageElement): HTMLCanvasElement | null {
+/** The furniture as one piece: loose patches (floor of a similar colour) go, gaps are closed. */
+function solidShape(on: Uint8Array, w: number, h: number): Uint8Array {
+  const thin = Math.max(2, Math.round(w * 0.005)), one = new Float32Array(on.length).fill(1);
+  const core = spread(spread(on, w, h, 1, true), w, h, 1 + thin, false);
+  const { label, weights } = areas(core, w, one);
+  if (weights.length < 2) return on;
+  const main = weights.indexOf(Math.max(...weights));
+  const body = Uint8Array.from(label, (l) => (l === main ? 1 : 0));
+  // Grow back over what was there before, so that legs and edges return.
+  const reach = spread(body, w, h, Math.round(w * 0.03), true);
+  const joined = areas(Uint8Array.from(on, (v, i) => (body[i] || (v && reach[i]) ? 1 : 0)), w, one);
+  const keep = joined.label[body.indexOf(1)];
+  const shape = Uint8Array.from(joined.label, (l) => (l === keep ? 1 : 0));
+  return fillHoles(spread(spread(shape, w, h, thin, true), w, h, thin, false), w, h, 0.02);
+}
+
+/** The shop's photo, and where the furniture stands as shares of the picture's width and height. */
+export interface ProductInPlace { photo: HTMLImageElement; left: number; top: number; right: number; bottom: number }
+
+/** Colour correction for the furniture, evened out so that no single pixels stand out. */
+function furnitureShift(room: Pixels, picture: Pixels, mask: RoomMask, product: ProductInPlace) {
+  const { width: w, height: h } = room, n = w * h;
+  const pw = Math.min(400, product.photo.width), ph = Math.max(1, Math.round((pw * product.photo.height) / product.photo.width));
+  const colours = productColours(readPixels(product.photo, pw, ph).rgb, pw, ph);
+  if (!colours.length) return null;
+  const toned = picture.rgb.map((v, i) => v + mask.tone[i]);
+  const inside = mask.alpha.map((v, i) => {
+    const x = (i % w) / w, y = Math.floor(i / w) / h;
+    return x >= product.left && x <= product.right && y >= product.top && y <= product.bottom ? v : 0;
+  });
+  const shift = colourShift(colours, room.rgb, toned, inside);
+  if (!shift) return null;
+  const own = solidShape(Uint8Array.from(mask.alpha, (_, i) => (shift[i * 2] || shift[i * 2 + 1] ? 1 : 0)), w, h);
+  const known = new Float32Array(n), a = new Float32Array(n), b = new Float32Array(n);
+  for (let i = 0; i < n; i++) if (own[i] && (shift[i * 2] || shift[i * 2 + 1])) {
+    a[i] = shift[i * 2]; b[i] = shift[i * 2 + 1]; known[i] = 1;
+  }
+  // Gaps inside the shape take the correction of the parts around them.
+  const wide = Math.round(w * 0.02), A = blur(a, w, h, wide), B = blur(b, w, h, wide), K = blur(known, w, h, wide);
+  const edge = blur(Float32Array.from(own), w, h, 1);
+  for (let i = 0; i < n; i++) {
+    const near = known[i] ? [a[i], b[i]] : K[i] > 0.02 ? [A[i] / K[i], B[i] / K[i]] : [0, 0];
+    a[i] = near[0] * edge[i]; b[i] = near[1] * edge[i];
+  }
+  return { a, b };
+}
+
+/**
+ * The generated picture with the original photo restored around the furniture, or null. With the
+ * shop's photo, the furniture's colours are matched to it too.
+ */
+export function keepRoom(
+  original: HTMLImageElement, generated: HTMLImageElement, product?: ProductInPlace,
+): HTMLCanvasElement | null {
   // The photo's exact proportions; the generated picture can be off by a few pixels.
   const W = generated.width, H = Math.round((W * original.height) / original.width);
   const w = Math.min(WORK_WIDTH, W), h = Math.round((w * H) / W);
-  const mask = findFurniture(readPixels(original, w, h), readPixels(generated, w, h));
+  const room = readPixels(original, w, h), picture = readPixels(generated, w, h);
+  const mask = findFurniture(room, picture);
   if (!mask) return null;
+  const shift = product ? furnitureShift(room, picture, mask, product) : null;
 
   const a = readPixels(original, W, H), b = readPixels(generated, W, H);
   const canvas = document.createElement("canvas");
@@ -248,9 +304,18 @@ export function keepRoom(original: HTMLImageElement, generated: HTMLImageElement
         (v[i * step + k] * (1 - tx) + v[(i + 1) * step + k] * tx) * (1 - ty) +
         (v[(i + w) * step + k] * (1 - tx) + v[(i + w + 1) * step + k] * tx) * ty;
       const alpha = mix(mask.alpha, 1, 0);
-      for (let k = 0; k < 3; k++) {
-        const own = a.rgb[p * 3 + k];
-        out.data[p * 4 + k] = alpha < 0.004 ? own : own * (1 - alpha) + (b.rgb[p * 3 + k] + mix(mask.tone, 3, k)) * alpha;
+      if (alpha < 0.004) {
+        for (let k = 0; k < 3; k++) out.data[p * 4 + k] = a.rgb[p * 3 + k];
+      } else {
+        let made = [0, 1, 2].map((k) => b.rgb[p * 3 + k] + mix(mask.tone, 3, k));
+        const da = shift ? mix(shift.a, 1, 0) : 0, db = shift ? mix(shift.b, 1, 0) : 0;
+        if (Math.abs(da) + Math.abs(db) > 0.2) {
+          const [L, ca, cb] = toLab(made[0], made[1], made[2]);
+          // Very dark and very bright spots hardly show the material's own colour.
+          const part = Math.min(1, L / 25, Math.max(0, (100 - L) / 30));
+          made = toRgb(L, ca + da * part, cb + db * part);
+        }
+        for (let k = 0; k < 3; k++) out.data[p * 4 + k] = a.rgb[p * 3 + k] * (1 - alpha) + made[k] * alpha;
       }
       out.data[p * 4 + 3] = 255;
     }
