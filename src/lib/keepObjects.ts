@@ -8,11 +8,17 @@
  * straight line, and round parts as one smooth curve, so the cut is as clean as with a pen tool.
  */
 
-import { blur, spread, type Pixels } from "./keepRoom";
+import { areas, blur, spread, type Pixels } from "./keepRoom";
 import type { Point } from "./placementGuide";
 
 /** Positions are shares (0–1) of the photo's width and height. */
-export interface FrontPart { name: string; outline: Point[]; see_through: boolean }
+export interface FrontPart {
+  name: string; see_through: boolean;
+  /** Around the whole thing. */
+  outline: Point[];
+  /** Gaps inside the outline that show what is behind, such as between the legs of a table. */
+  openings?: Point[][];
+}
 export interface FrontObjects {
   parts: FrontPart[];
   /** Outlines of the old furniture with everything on it. */
@@ -174,22 +180,85 @@ function snap(photo: Pixels, outline: Point[], slack: number, covered: (p: Point
   return result;
 }
 
+/** The main colours of some pixels (k-means), leaving out rare ones. */
+function palette(rgb: Float32Array, spots: number[], count: number): number[][] {
+  const pick = spots.filter((_, i) => i % Math.max(1, Math.floor(spots.length / 6000)) === 0);
+  if (!pick.length) return [];
+  let c = Array.from({ length: count }, (_, q) => { const i = pick[Math.floor(((q + 0.5) * pick.length) / count)]; return [rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]]; });
+  let size: number[] = [];
+  for (let round = 0; round < 10; round++) {
+    const sum = c.map(() => [0, 0, 0, 0]);
+    for (const i of pick) {
+      let best = 1e9, at = 0;
+      c.forEach((m, q) => { const d = (rgb[i * 3] - m[0]) ** 2 + (rgb[i * 3 + 1] - m[1]) ** 2 + (rgb[i * 3 + 2] - m[2]) ** 2; if (d < best) { best = d; at = q; } });
+      for (let k = 0; k < 3; k++) sum[at][k] += rgb[i * 3 + k];
+      sum[at][3]++;
+    }
+    c = c.map((m, q) => (sum[q][3] ? [0, 1, 2].map((k) => sum[q][k] / sum[q][3]) : m)); size = sum.map((v) => v[3]);
+  }
+  return c.filter((_, q) => size[q] > pick.length * 0.01);
+}
+
+/** Pieces the reading left out, found by colour: like the object beside them, unlike what is behind. */
+function forgotten(photo: Pixels, cover: Float32Array, glass: Float32Array, old: Float32Array, slack: number): Float32Array {
+  const { width: w, height: h } = photo, n = w * h, solid = Uint8Array.from(cover, (v) => (v > 0.5 ? 1 : 0));
+  const c = [0, 1, 2].map((k) => blur(Float32Array.from({ length: n }, (_, i) => photo.rgb[i * 3 + k]), w, h, 1)), rgb = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) rgb[i * 3 + k] = c[k][i];
+  const beside = spread(solid, w, h, Math.round(w * 0.02), true), away = spread(solid, w, h, Math.round(w * 0.022), true), around = spread(solid, w, h, Math.round(w * 0.1), true);
+  const sofa: number[] = [], room: number[] = [];
+  for (let i = 0; i < n; i++) if (!away[i] && glass[i] === 0) { if (old[i] > 0.5) sofa.push(i); else if (around[i]) room.push(i); }
+  const back = [...palette(rgb, sofa, 14), ...palette(rgb, room, 14)];
+  const on = new Uint8Array(n), reach = Math.round(w * 0.022);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (!beside[i] || solid[i] || glass[i] > 0) continue;
+    let b = 1e9;
+    for (const m of back) b = Math.min(b, (rgb[i * 3] - m[0]) ** 2 + (rgb[i * 3 + 1] - m[1]) ** 2 + (rgb[i * 3 + 2] - m[2]) ** 2);
+    b = Math.sqrt(b);
+    if (b < 14) continue;
+    let close = 0, seen = 0; const lim = Math.min(18, b * 0.6) ** 2;
+    for (let v = -reach; v <= reach; v += 6) for (let u = -reach; u <= reach; u += 6) {
+      const X = x + u, Y = y + v; if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
+      const j = Y * w + X; if (!solid[j]) continue;
+      seen++;
+      if ((rgb[i * 3] - rgb[j * 3]) ** 2 + (rgb[i * 3 + 1] - rgb[j * 3 + 1]) ** 2 + (rgb[i * 3 + 2] - rgb[j * 3 + 2]) ** 2 < lim) close++;
+    }
+    if (close > 2 && close > seen * 0.12) on[i] = 1;
+  }
+  const cut = Math.max(2, Math.round(slack * 0.25)), body = spread(spread(on, w, h, cut, false), w, h, cut + 1, true);
+  const map = areas(body, w, new Float32Array(n)), sizes = map.sizes, touch = spread(solid, w, h, 3, true), good = new Set<number>();
+  for (let i = 0; i < n; i++) if (body[i] && touch[i] && sizes[map.label[i]] > n * 0.00012) good.add(map.label[i]);
+  const add = Uint8Array.from(map.label, (l) => (l && good.has(l) ? 1 : 0));
+  const all = spread(spread(Uint8Array.from(add, (v, i) => (v || solid[i] ? 1 : 0)), w, h, 3, true), w, h, 3, false), near = spread(add, w, h, 4, true);
+  const soft = blur(blur(Float32Array.from(all, (v, i) => (v && (near[i] || solid[i]) ? 1 : 0)), w, h, 1), w, h, 1);
+  return soft.map((v, i) => (near[i] ? clamp((v - 0.35) / 0.3, 0, 1) : 0));
+}
+
 /** Cuts the objects out of the original photo, or returns null when there are none. */
 export function objectShapes(photo: Pixels, front: FrontObjects) {
   const { width: w, height: h } = photo, n = w * h;
   // Outlines that nearly reach the photo's border are meant to touch it.
   const share = (v: number) => (v < 0.008 ? 0 : v > 0.992 ? 1 : v), px = (line: Point[]) => line.map((p) => ({ x: share(p.x) * w, y: share(p.y) * h }));
-  const parts = front.parts.filter((p) => p.outline.length > 2).map((p) => ({ ...p, line: px(p.outline) }));
+  const parts = front.parts.filter((p) => p.outline.length > 2).map((p) => ({ ...p, line: px(p.outline), gaps: (p.openings ?? []).filter((g) => g.length > 2).map(px) }));
   const solids = parts.filter((p) => !p.see_through);
   const slack = Math.max(4, w * 0.007);
-  const rough = solids.map((p) => { const m = new Float32Array(n); fill(m, w, h, p.line); return m; });
+  /** An area without its openings. */
+  const area = (line: Point[], gaps: Point[][]) => {
+    const m = new Float32Array(n), open = new Float32Array(n);
+    fill(m, w, h, line);
+    for (const gap of gaps) fill(open, w, h, gap);
+    return gaps.length ? m.map((v, i) => Math.max(0, v - open[i])) : m;
+  };
+  const rough = solids.map((p) => area(p.line, p.gaps));
   const cover = new Float32Array(n);
   solids.forEach((part, k) => {
     const covered = (q: Point) => {
       const i = Math.round(q.y) * w + Math.round(q.x);
       return q.x >= 0 && q.y >= 0 && q.x < w - 1 && q.y < h - 1 && rough.some((m, j) => j !== k && m[i] > 0.5);
     };
-    fill(cover, w, h, snap(photo, snap(photo, part.line, slack, covered), slack * 0.5, covered));
+    const fit = (line: Point[]) => snap(photo, snap(photo, line, slack, covered), slack * 0.5, covered);
+    const own = area(fit(part.line), part.gaps.map(fit));
+    for (let i = 0; i < n; i++) if (own[i] > cover[i]) cover[i] = own[i];
   });
   // Two pieces that touch can end up with a crack between them: closed where an outline covers it.
   const gap = Math.ceil(slack * 1.2), solid = Uint8Array.from(cover, (v) => (v > 0.5 ? 1 : 0));
@@ -198,6 +267,8 @@ export function objectShapes(photo: Pixels, front: FrontObjects) {
   const glass = new Float32Array(n), old = new Float32Array(n);
   for (const part of parts) if (part.see_through) fill(glass, w, h, part.line);
   for (const line of front.old) if (line.length > 2) fill(old, w, h, px(line));
+  const missed = forgotten(photo, cover, glass, old, slack);
+  for (let i = 0; i < n; i++) cover[i] = Math.max(cover[i], missed[i]);
   if (!cover.some((v) => v > 0.5) && !glass.some((v) => v > 0.5)) return null;
 
   // The outermost pixels already mix with what was behind, so the cut runs slightly inside.
@@ -225,7 +296,7 @@ export function objectShapes(photo: Pixels, front: FrontObjects) {
   // Near the objects, but away from the old and the new furniture: there the photo itself is right.
   const rest = new Float32Array(n);
   if (front.fresh) {
-    const box = new Float32Array(n), margin = Math.round(w * 0.02), on = (m: Float32Array) => Uint8Array.from(m, (v) => (v > 0.5 ? 1 : 0));
+    const box = new Float32Array(n), margin = Math.round(w * 0.009), on = (m: Float32Array) => Uint8Array.from(m, (v) => (v > 0.5 ? 1 : 0));
     fill(box, w, h, px(front.fresh));
     const taken = spread(on(old), w, h, margin, true), reached = spread(on(box), w, h, margin, true), close = spread(on(cover), w, h, Math.round(w * 0.05), true);
     for (let i = 0; i < n; i++) if (close[i] && !taken[i] && !reached[i]) rest[i] = 1;

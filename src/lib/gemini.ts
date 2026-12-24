@@ -428,12 +428,12 @@ async function findFrontObjects(roomResized: string): Promise<FrontObjects | nul
   if (known) return known;
   try {
     const sent = await loadImage(await resizeImage(roomResized, 1536, 1536, 0.9));
-    const m = await askPlace<{ parts: Array<{ name: string; see_through: boolean; outline: Point[] }>; old_sofa: Point[][] }>(
+    const m = await askPlace<{ parts: Array<{ name: string; see_through: boolean; outline: Point[]; openings?: Point[][] }>; old_sofa: Point[][] }>(
       { imageDataUrl: sent.src, width: sent.width, height: sent.height, kind: "front" });
     if (!m) return null;
     const share = (line: Point[]) => line.map((p) => ({ x: p.x / sent.width, y: p.y / sent.height }));
     const front: FrontObjects = {
-      parts: m.parts.map((p) => ({ name: p.name, see_through: p.see_through, outline: share(p.outline) })),
+      parts: m.parts.map((p) => ({ name: p.name, see_through: p.see_through, outline: share(p.outline), openings: (p.openings ?? []).map(share) })),
       old: m.old_sofa.map(share),
     };
     remember(knownFronts, roomResized, front, 3);
