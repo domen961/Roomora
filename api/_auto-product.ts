@@ -159,7 +159,7 @@ async function finish(shopId: string, id: string, name: string, description: str
     });
     return `${base}/storage/v1/object/public${path}?v=${Date.now()}`;
   }));
-  await db(`/rest/v1/products?id=eq.${id}&image_0=is.null`, {
+  await db(`/rest/v1/products?merchant_id=eq.${enc(shopId)}&id=eq.${id}&image_0=is.null`, {
     method: "PATCH", body: JSON.stringify({ image_0: urls[0], image_1: urls[1] ?? urls[0] }),
   });
 }
@@ -181,7 +181,7 @@ export async function addAutoProduct(input: any, ownHost: string): Promise<Reply
   if (!allowed) return fail(403, "wrong_site");
 
   const id = await autoProductId(shopId, url);
-  const [known] = await (await db(`/rest/v1/products?id=eq.${id}&select=name,description,image_0,source_read_at,source_attempts`)).json() as any[];
+  const [known] = await (await db(`/rest/v1/products?merchant_id=eq.${enc(shopId)}&id=eq.${id}&select=name,description,image_0,source_read_at,source_attempts`)).json() as any[];
   if (known?.image_0) return { status: 200, body: { productId: id } };   // never changed from here
   const today = !!known && Date.now() - Date.parse(known.source_read_at) < DAY_MS;
 
@@ -209,10 +209,10 @@ export async function addAutoProduct(input: any, ownHost: string): Promise<Reply
     source_attempts: today ? known.source_attempts + 1 : 1,
   };
   if (known) {
-    await db(`/rest/v1/products?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(attempt) });
+    await db(`/rest/v1/products?merchant_id=eq.${enc(shopId)}&id=eq.${id}`, { method: "PATCH", body: JSON.stringify(attempt) });
   } else {
     // Two visitors can arrive at once; the second one's row is ignored.
-    await db("/rest/v1/products?on_conflict=id", {
+    await db("/rest/v1/products", {
       method: "POST", headers: { Prefer: "resolution=ignore-duplicates" },
       body: JSON.stringify({ id, merchant_id: shopId, name: "", description: "", source_url: url, ...attempt }),
     });
@@ -230,7 +230,7 @@ export async function addAutoProduct(input: any, ownHost: string): Promise<Reply
     data = await readProduct(readPage(html, url), askClaudeForJson);
   } catch (err) {
     // Claude is down or out of credit. That isn't the page's fault, so it doesn't use up an attempt.
-    await db(`/rest/v1/products?id=eq.${id}`, {
+    await db(`/rest/v1/products?merchant_id=eq.${enc(shopId)}&id=eq.${id}`, {
       method: "PATCH", body: JSON.stringify({ source_attempts: attempt.source_attempts - 1 }),
     });
     throw err;
@@ -242,7 +242,7 @@ export async function addAutoProduct(input: any, ownHost: string): Promise<Reply
     ...(data.withdrawn ? ["The shop page says this product is no longer sold."] : []),
     ...data.checks,
   ];
-  await db(`/rest/v1/products?id=eq.${id}&image_0=is.null`, {
+  await db(`/rest/v1/products?merchant_id=eq.${enc(shopId)}&id=eq.${id}&image_0=is.null`, {
     method: "PATCH",
     body: JSON.stringify({
       name: data.name.slice(0, 200), description: (data.description || data.name).slice(0, 1000), category: data.category,
