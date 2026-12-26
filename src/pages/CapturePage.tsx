@@ -4,6 +4,7 @@ import { Camera, Download, ImageIcon, Loader2, AlertCircle, RefreshCw, RotateCcw
 import { supabase } from "@/lib/supabase";
 import { getProduct, getVariants, type ProductVariant } from "@/lib/db";
 import { placeInRoom } from "@/lib/gemini";
+import { openCamera, ROOM_PHOTO_SIZE, takePhoto } from "@/lib/camera";
 import { consumeGenPoint } from "@/lib/quota";
 import { saveImage, shareImage } from "@/lib/saveImage";
 import { t } from "@/lib/i18n";
@@ -64,11 +65,7 @@ export default function CapturePage() {
     let cancelled = false;
     (async () => {
       try {
-        const stream = await navigator.mediaDevices
-          .getUserMedia({
-            video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
-          })
-          .catch(() => navigator.mediaDevices.getUserMedia({ video: true }));
+        const stream = await openCamera();
 
         if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
         streamRef.current = stream;
@@ -180,19 +177,16 @@ export default function CapturePage() {
     return () => { supabase.removeChannel(channel); };
   }, [token, isDirectMode]);
 
+  // Only a photo that is processed here can be large; in relay mode it goes through the database.
+  const photoSize = isDirectMode && product ? ROOM_PHOTO_SIZE : 1280;
+
   // ── Capture live frame ────────────────────────────────────────────────────
   const handleCapture = async () => {
     const video = videoRef.current;
     if (!video || !token) return;
 
     // Draw the frame BEFORE stopping the stream — stopping first can blank the video
-    const maxPx = 1280;
-    const scale = Math.min(1, maxPx / Math.max(video.videoWidth || 1280, video.videoHeight || 720));
-    const canvas = document.createElement("canvas");
-    canvas.width  = Math.round((video.videoWidth  || 1280) * scale);
-    canvas.height = Math.round((video.videoHeight || 720)  * scale);
-    canvas.getContext("2d")!.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const photo = canvas.toDataURL("image/jpeg", 0.92);
+    const photo = takePhoto(video, photoSize);
 
     streamRef.current?.getTracks().forEach((t) => t.stop());
     await processPhoto(photo);
@@ -205,7 +199,7 @@ export default function CapturePage() {
     e.target.value = "";
     streamRef.current?.getTracks().forEach((t) => t.stop());
     try {
-      const photo = await compressImage(file, 1024, 0.85);
+      const photo = await compressImage(file, photoSize, 0.92);
       await processPhoto(photo);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to process image");

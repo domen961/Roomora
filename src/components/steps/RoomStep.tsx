@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { placeInRoom } from "@/lib/gemini";
+import { openCamera, takePhoto } from "@/lib/camera";
 import { consumeGenPoint } from "@/lib/quota";
 import { supabase } from "@/lib/supabase";
 import { t } from "@/lib/i18n";
@@ -94,26 +95,26 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
   useEffect(() => {
     if (!isMobile) return;
     if (autoProcessPhoto) return;   // regenerate: re-running an existing photo — no camera needed
+    let cancelled = false;
     (async () => {
       try {
-        let stream: MediaStream;
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
-          });
-        } catch {
-          stream = await navigator.mediaDevices.getUserMedia({ video: true });
-        }
+        const stream = await openCamera();
+        // Left the page while the camera was still starting: switch it off again.
+        if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
         streamRef.current = stream;
         const video = videoRef.current;
         if (video) { video.srcObject = stream; await video.play(); setCameraReady(true); }
       } catch (err: unknown) {
+        if (cancelled) return;
         const name = (err as { name?: string })?.name;
         setErrorMsg(name === "NotAllowedError" ? "Camera access denied." : `Camera error: ${name}`);
         setPhase("error");
       }
     })();
-    return () => streamRef.current?.getTracks().forEach((t) => t.stop());
+    return () => {
+      cancelled = true;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-process on mount when regenerating (autoProcessPhoto set by parent)
@@ -172,11 +173,7 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
   const handleCapture = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth || 1280;
-    canvas.height = video.videoHeight || 720;
-    canvas.getContext("2d")!.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const roomPhoto = canvas.toDataURL("image/jpeg", 0.92);
+    const roomPhoto = takePhoto(video);
     streamRef.current?.getTracks().forEach((t) => t.stop());
     processRoomPhoto(roomPhoto);
   }, [processRoomPhoto]);
