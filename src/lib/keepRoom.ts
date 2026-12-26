@@ -6,8 +6,7 @@
  * result is compared with the original photo, the area that belongs to the furniture (the new
  * piece, the place of the old one, and shadows) is kept, and every other pixel is the original.
  *
- * A thing touching the furniture that the model changed too counts as part of it here;
- * keepObjects.ts puts those in front of a sofa back afterwards.
+ * Known limit: a thing touching the furniture that the model changed too counts as part of it.
  */
 
 import { colourShift, productColours, toLab, toRgb } from "./matchColour";
@@ -23,7 +22,7 @@ export interface RoomMask {
 }
 
 /** Averages over a square, three times, which is close to a Gaussian blur. */
-export function blur(src: Float32Array, w: number, h: number, radius: number): Float32Array {
+function blur(src: Float32Array, w: number, h: number, radius: number): Float32Array {
   let a = src, b = new Float32Array(src.length);
   const pass = (from: Float32Array, to: Float32Array, lines: number, len: number, step: number, lineStep: number) => {
     for (let l = 0; l < lines; l++) {
@@ -47,7 +46,7 @@ export function blur(src: Float32Array, w: number, h: number, radius: number): F
 }
 
 /** Largest (or smallest) value within `radius` pixels. */
-export function spread(src: Uint8Array, w: number, h: number, radius: number, grow: boolean): Uint8Array {
+function spread(src: Uint8Array, w: number, h: number, radius: number, grow: boolean): Uint8Array {
   const f = new Float32Array(src.length);
   // Distance by two sweeps is exact enough here and does not depend on the radius.
   const far = 1e6, hit = grow ? 1 : 0;
@@ -69,7 +68,7 @@ export function spread(src: Uint8Array, w: number, h: number, radius: number, gr
 }
 
 /** Numbers the connected areas. Returns the number per pixel (0 = none) and a weight per area. */
-export function areas(on: Uint8Array, w: number, weight: Float32Array) {
+function areas(on: Uint8Array, w: number, weight: Float32Array) {
   const label = new Int32Array(on.length), weights = [0], sizes = [0], stack: number[] = [];
   for (let s = 0; s < on.length; s++) {
     if (!on[s] || label[s]) continue;
@@ -266,7 +265,7 @@ export function findFurniture(original: Pixels, generated: Pixels): RoomMask | n
 
 const WORK_WIDTH = 768;
 
-export function readPixels(img: CanvasImageSource, w: number, h: number): Pixels {
+function readPixels(img: CanvasImageSource, w: number, h: number): Pixels {
   const canvas = document.createElement("canvas");
   canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
@@ -275,15 +274,6 @@ export function readPixels(img: CanvasImageSource, w: number, h: number): Pixels
   const data = ctx.getImageData(0, 0, w, h).data, rgb = new Float32Array(w * h * 3);
   for (let i = 0; i < w * h; i++) for (let k = 0; k < 3; k++) rgb[i * 3 + k] = data[i * 4 + k];
   return { width: w, height: h, rgb };
-}
-
-export function writePixels(p: Pixels, canvas: HTMLCanvasElement) {
-  const ctx = canvas.getContext("2d")!, out = ctx.createImageData(p.width, p.height);
-  for (let i = 0; i < p.width * p.height; i++) {
-    for (let k = 0; k < 3; k++) out.data[i * 4 + k] = p.rgb[i * 3 + k];
-    out.data[i * 4 + 3] = 255;
-  }
-  ctx.putImageData(out, 0, 0);
 }
 
 /** The furniture as one piece: loose patches (floor of a similar colour) go, gaps are closed. */

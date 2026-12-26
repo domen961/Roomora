@@ -1,10 +1,9 @@
 // All image generation runs on OpenAI (server proxy /api/openai-image). Gemini was
 // fully removed — no client-exposed key, no Google dependency.
 import { MAX_PHOTOS, withoutCopies } from "./productPhotos";
-import { computePlacement, drawPlacementGuide, type PlacementSpot, type Point } from "./placementGuide";
-import { computeSofaPlacement, drawSofaGuide, sofaOutline, type SofaShape, type SofaSpot } from "./sofaGuide";
-import { keepRoom, readPixels, writePixels, type ProductInPlace } from "./keepRoom";
-import { objectShapes, putObjectsBack, type FrontObjects, type ObjectShapes } from "./keepObjects";
+import { computePlacement, drawPlacementGuide, type PlacementSpot } from "./placementGuide";
+import { computeSofaPlacement, drawSofaGuide, type SofaShape, type SofaSpot } from "./sofaGuide";
+import { keepRoom, type ProductInPlace } from "./keepRoom";
 
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -420,35 +419,8 @@ async function findSofaShape(photos: string[], length: number, width: number): P
   return shape;
 }
 
-const knownFronts = new Map<string, FrontObjects>();
-
-/** Outlines of the things in front of the old sofa, which must stay as they are. */
-async function findFrontObjects(roomResized: string): Promise<FrontObjects | null> {
-  const known = knownFronts.get(roomResized);
-  if (known) return known;
-  try {
-    const sent = await loadImage(await resizeImage(roomResized, 1536, 1536, 0.9));
-    const m = await askPlace<{ parts: Array<{ name: string; see_through: boolean; outline: Point[]; openings?: Point[][] }>; old_sofa: Point[][] }>(
-      { imageDataUrl: sent.src, width: sent.width, height: sent.height, kind: "front" });
-    if (!m) return null;
-    const share = (line: Point[]) => line.map((p) => ({ x: p.x / sent.width, y: p.y / sent.height }));
-    const front: FrontObjects = {
-      parts: m.parts.map((p) => ({ name: p.name, see_through: p.see_through, outline: share(p.outline), openings: (p.openings ?? []).map(share) })),
-      old: m.old_sofa.map(share),
-    };
-    remember(knownFronts, roomResized, front, 3);
-    return front;
-  } catch (err) {
-    console.warn("[Furora] objects in front not found:", err);
-    return null;
-  }
-}
-
-/** The drawing for the image model, and the outer line of the sofa's place as shares of the photo. */
-interface SofaGuide { markup: string; place: Point[] }
-
 /** Like buildGuide, for sofas: along the walls of the room, and L-shaped for a corner sofa. */
-async function buildSofaGuide(roomResized: string, photos: Promise<string[]>, dims?: ProductDimensions): Promise<SofaGuide | null> {
+async function buildSofaGuide(roomResized: string, photos: Promise<string[]>, dims?: ProductDimensions): Promise<string | null> {
   if (!dims?.length_cm || !dims.width_cm) return null;
   const lengthCm = Math.max(dims.length_cm, dims.width_cm), widthCm = Math.min(dims.length_cm, dims.width_cm);
   try {
@@ -458,10 +430,7 @@ async function buildSofaGuide(roomResized: string, photos: Promise<string[]>, di
     // Shops often leave the height out; then the photo's proportions decide.
     const heightCm = dims.height_cm || Math.min(Math.max(shape.height_cm || 85, 60), 115);
     const box = computeSofaPlacement(spot, room.width, room.height, { lengthCm, widthCm, heightCm }, shape);
-    return box && {
-      markup: drawSofaGuide(box, room.width, room.height),
-      place: sofaOutline(box).map((p) => ({ x: p.x / room.width, y: p.y / room.height })),
-    };
+    return box && drawSofaGuide(box, room.width, room.height);
   } catch (err) {
     console.warn("[Furora] sofa position failed:", err);
     return null;
@@ -879,7 +848,7 @@ export async function placeInRoom(
       i === 0 ? prepareProductImage(img, MAIN_PHOTO_SIZE, MAIN_PHOTO_SIZE, 0.92) : prepareProductImage(img, 768, 768, 0.9)));
     return eraseLabel === "table" ? closedPhotosOnly(prepared) : prepared;
   })();
-  const [measurement, productResized, areaGuide, sofaGuide, closeUp, front] = await Promise.all([
+  const [measurement, productResized, areaGuide, sofaMarkup, closeUp] = await Promise.all([
     measureRoom(roomResized),
     products,
     // Tables and chairs: decide position, angle and size here instead of leaving it to the model.
@@ -887,14 +856,9 @@ export async function placeInRoom(
     isSofa ? buildSofaGuide(roomResized, products, dimensions) : Promise.resolve(null),
     // Upholstery only: a table's grain and shape are clear enough from the photo itself.
     isSofa || isChair ? toDataUrl(productImages[0] ?? "").then((url) => materialCloseUp(url, 1024)).catch(() => null) : Promise.resolve(null),
-    isSofa ? findFrontObjects(roomResized) : Promise.resolve(null),
   ]);
 
-  const markup = areaGuide?.markup ?? sofaGuide?.markup;
-
-  // Cut out before drawing, because only what can be put back may be left out of the picture.
-  const shapes = front && sofaGuide ? frontShapes(origImg, { ...front, fresh: sofaGuide.place }) : null;
-  const inFront = shapes ? [...new Set(front!.parts.map((p) => p.name.split(":")[0].trim()).filter(Boolean))].join("; ") : "";
+  const markup = areaGuide?.markup ?? sofaMarkup;
 
   const scaleNote = buildScaleNote(measurement, dimensions, category ?? eraseLabel);
   console.log(`[Furora] scale: refs=${JSON.stringify(measurement?.visible_refs ?? null)} ·${scaleNote || " (none)"}`);
@@ -924,19 +888,14 @@ export async function placeInRoom(
     + ` Every other chair in the room, including children's chairs, stays untouched. ${turnText}`;
   const sofaText =
     `Erase the old ${eraseLabel} completely${sectionalClause} Restore the floor and walls behind it. Then place the ${productLabel} exactly where the outline drawn over the first image shows. The BLUE outline is the area of floor it covers: its outer edges at floor level run along the blue lines on every side and fill the outline from end to end. The RED panels stand upright on the outer back edge of that area: the back of the ${productLabel} stands against them, and its highest point reaches their top edge. A side that has no backrest in the reference photo stays without one. ` +
-    `PERSPECTIVE: the outline follows the room's walls and floorboards exactly. Every long straight line of the ${productLabel} (front edge, base, seat seams, top of the back) runs parallel to the blue lines on its own side, so it shares the vanishing points of the walls; do not carry over the perspective of the reference photo. ${inFront ? "" : `Where furniture or objects in the room stand in front of the outline, they stay and hide that part of the ${productLabel}: do not shorten, shift or turn it to avoid them. `}Position, angle and size are measured and final, even where the old ${eraseLabel} was larger or smaller. The coloured lines are instructions only: none of them may be visible in the finished photo.`;
-  // Things in front of the sofa are cut from the original photo and put back afterwards, so here
-  // they only get in the way: the model would redraw them slightly off, and the sofa around them.
-  const clearText = inFront
-    ? ` CLEAR THE VIEW: also remove everything that stands in front of or right beside the old ${eraseLabel}: ${inFront}. Take each of these away completely, with everything on it, its legs, its shadow and its reflection, and show the bare floor, wall and the whole ${productLabel} that were hidden behind it. Nothing may stand in front of the ${productLabel}: it is seen complete, from end to end, down to the floor. These things are photographed separately and added later; do not put them, or anything in their place, anywhere in the picture.`
-    : "";
+    `PERSPECTIVE: the outline follows the room's walls and floorboards exactly. Every long straight line of the ${productLabel} (front edge, base, seat seams, top of the back) runs parallel to the blue lines on its own side, so it shares the vanishing points of the walls; do not carry over the perspective of the reference photo. Where furniture or objects in the room stand in front of the outline, they stay and hide that part of the ${productLabel}: do not shorten, shift or turn it to avoid them. Position, angle and size are measured and final, even where the old ${eraseLabel} was larger or smaller. The coloured lines are instructions only: none of them may be visible in the finished photo.`;
   const positionText = (guided: boolean) => isChair ? chairText(guided) : guided && isSofa ? sofaText : guided
     ? `If a ${eraseLabel} already stands where the outline is, erase it completely, together with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. Place the ${productLabel} exactly where the outline drawn over the first image shows. The RED outline is the rectangle its top surface fills, at its real height; the BLUE outline is the area of floor directly below it. The top touches all four sides of the red outline, its long side runs along the long sides of the outline, and its base stands centered inside the blue outline. Position, angle and size are measured and final: do not move, rotate, enlarge or shrink it. The coloured lines are instructions only: none of them may be visible in the finished photo.`
     : `Replace the existing ${eraseLabel} in the room with the ${productLabel}. Erase the old ${eraseLabel} completely${sectionalClause} and place the ${productLabel} in the same spot — against the same wall, centered on the footprint the old ${eraseLabel} occupied. ORIENTATION: rotate it to match the old ${eraseLabel} exactly — its back flush and parallel to the wall behind it, squared to the room so it runs parallel to that wall and perpendicular to the side walls, aligned with the floorboards and the floor/wall lines. Do NOT angle or twist it out into the room.`;
   const sizeText = (guided: boolean) => guided ? "" : `${dimNote}${scaleNote}`;
   // Customers want to see the product itself, so nothing from the old furniture moves onto it.
   const emptyText =
-    `EMPTY: show the ${productLabel} clean and empty, as sold. Things that lay or stood directly on the ${eraseLabel} it replaces${isSofa ? " (cushions, blankets, clothes, bags)" : " (vases, cloths, phones, papers, dishes)"} disappear together with it: do not put them on the ${productLabel} or move them anywhere else. This applies ONLY to that one piece: every other piece of furniture keeps everything that is on it, exactly as in the photo${inFront ? " (except the things to clear away)" : isSofa ? " — for example, a coffee table in front of the sofa keeps its flowers, cloth and small items" : ""}.` +
+    `EMPTY: show the ${productLabel} clean and empty, as sold. Things that lay or stood directly on the ${eraseLabel} it replaces${isSofa ? " (cushions, blankets, clothes, bags)" : " (vases, cloths, phones, papers, dishes)"} disappear together with it: do not put them on the ${productLabel} or move them anywhere else. This applies ONLY to that one piece: every other piece of furniture keeps everything that is on it, exactly as in the photo${isSofa ? " — for example, a coffee table in front of the sofa keeps its flowers, cloth and small items" : ""}.` +
     (isSofa ? `` : ` If a reference photo shows decorations on the ${productLabel}, leave them out too.`);
 
   // The model tends to copy the outline of the old sofa (e.g. adds a third side to an L-shape).
@@ -953,14 +912,14 @@ export async function placeInRoom(
     (refCount ? ` The other ${refCount === 1 ? "image is a reference photo" : "images are reference photos"} of a ${productLabel} to place into that room.` : ``) +
     (refCount > 1 ? ` The second image is its main photo; the ones after it only show the same piece from other angles. Where they differ, follow the main photo.` : ``) +
     (closeUp ? ` The LAST image is not a piece of furniture but a strongly enlarged close-up of the ${productLabel}'s surface, cut from its main photo.` : ``) + `\n\n` +
-    positionText(guided) + clearText +
+    positionText(guided) +
     // The photo alone decides how the product looks: descriptions can name the wrong colour, or
     // the original one after the customer picked another. Text is used only without any photo.
     (refCount
       ? ` The reference photo(s) are the ONLY source for the ${productLabel}'s appearance: every part (top, edge, base, legs, upholstery) has exactly the material, colour, shape and proportions seen there, even if its name suggests otherwise. The room's light may tint it, but must not turn it into a different wood or colour. Ignore the background, lighting and camera angle of the reference photo(s). MATERIAL: copy the surface that is really there and never invent one: no squiggles, worm-like marks, curls, embossing or pattern that the reference photo(s) don't show.${closeUp ? ` The close-up shows what it is made of (kind of weave, speckles, grain, sheen, colour). It is much enlarged: in the room the same structure is many times finer, as fine as in the main photo, and only just visible close to the camera. Where it is too fine to see, show an even surface.` : ``}`
       : productDescription ? ` (${productDescription})` : ``) + `\n\n` +
     `${emptyText}\n\n` +
-    `CRITICAL: keep the original room photo as it is otherwise — the SAME camera angle, perspective and framing, the SAME flooring (identical wood-plank/tile DIRECTION, pattern and joints — do not rotate, re-lay or re-render the floor; where you remove the old ${eraseLabel}, fill with floor that continues the existing planks in the same direction), and every other object (walls, window, curtains, artwork, rug, ${inFront ? "all furniture not listed for removal" : "tables, lamps"}). ${inFront ? "" : `Keep ${otherTypes} untouched.`}${keepSofaClause} Do NOT straighten, zoom or reframe. ${inFront ? "Everything that is not removed keeps" : `Things standing next to, in front of or behind the ${productLabel} keep`} their exact outline, size and position, to the pixel: never shrink, shift, bend or trim them to make room for it; let them overlap it, or let it overlap them, as they would in reality. The one thing that MUST change around the ${productLabel} is light: the floor, rug, walls and furniture near it have to show the shadows and reflections it really causes, as described under LIGHTING.\n\n` +
+    `CRITICAL: keep the original room photo as it is otherwise — the SAME camera angle, perspective and framing, the SAME flooring (identical wood-plank/tile DIRECTION, pattern and joints — do not rotate, re-lay or re-render the floor; where you remove the old ${eraseLabel}, fill with floor that continues the existing planks in the same direction), and every other object (walls, window, curtains, artwork, rug, tables, lamps). Keep ${otherTypes} untouched.${keepSofaClause} Do NOT straighten, zoom or reframe. Things standing next to, in front of or behind the ${productLabel} keep their exact outline, size and position, to the pixel: never shrink, shift, bend or trim them to make room for it; let them overlap it, or let it overlap them, as they would in reality. The one thing that MUST change around the ${productLabel} is light: the floor, rug, walls and furniture near it have to show the shadows and reflections it really causes, as described under LIGHTING.\n\n` +
     `Place exactly ONE ${productLabel} with the same shape and configuration as the reference. STRUCTURE: assemble it correctly with its parts properly stacked and aligned exactly as in the reference — a top or surface must sit CENTERED, level and symmetric directly over its base, pedestal or legs (never shifted, tilted or offset to one side, never floating). Do not duplicate, extend, or reshape it into a larger/L-shaped/sectional arrangement even if the old ${eraseLabel} was bigger. If it is smaller than the old furniture, leave the extra as empty floor. It stands with its full weight flat on the floor.${shapeText}${closedText}${sizeText(guided)}\n\n` +
     `LIGHTING: the result must look as if the ${productLabel} was physically standing in the room when this photo was taken — never like a cut-out pasted on top. First work out where the room's light comes from (windows, lamps, ceiling light), how strong and how warm or cool each source is, and which way existing objects cast their shadows. Then light the ${productLabel} with exactly that light: surfaces facing a source are brighter and take on its colour, surfaces facing away and undersides fall into shade. ` +
     `It must cast shadows consistent with the other objects in the photo: a tight dark contact shadow where it touches the floor, a broader soft shadow spreading away from the light, and clearly darker floor underneath it. If the floor is glossy, show its faint blurred reflection there and let it block reflections of the window or lamps behind it. Nearby surfaces pick up a subtle tint of its colour. Remove the shadows and reflections of the old ${eraseLabel}.\n\n` +
@@ -989,47 +948,28 @@ export async function placeInRoom(
   const product = isChair && areaGuide && productResized[0]
     ? { photo: await loadImage(productResized[0]), ...areaGuide.area } : undefined;
   let raw = await render();
-  let restored = await restoreRoom(raw, origImg, product, shapes);
+  let restored = await restoreRoom(raw, origImg, product);
   if (!restored) {
     console.warn(`[Furora] no new furniture found in the picture — retrying once`);
     raw = await render().catch(() => raw);
-    restored = await restoreRoom(raw, origImg, product, shapes);
+    restored = await restoreRoom(raw, origImg, product);
   }
 
   // Keep the rendered resolution even when the uploaded photo was smaller.
   const keep = Math.max(1, RENDER_LONG_SIDE / Math.max(origW, origH));
-  return cropToRatio(restored ?? raw, Math.round(origW * keep), Math.round(origH * keep));
-}
-
-function frontShapes(original: HTMLImageElement, front: FrontObjects): ObjectShapes | null {
-  try {
-    const shapes = objectShapes(readPixels(original, original.width, original.height), front);
-    console.log(`[Furora] things in front of the sofa: ${shapes ? front.parts.length : 0} parts`);
-    return shapes;
-  } catch (err) {
-    console.warn("[Furora] could not trace the things in front", err);
-    return null;
-  }
+  // Sofas: the model's whole picture as it is. A sofa covers so much of the room, often behind other
+  // things, that the border with the original photo showed. The comparison above only makes sure
+  // there is a new sofa in the picture at all.
+  return cropToRatio(isSofa ? raw : restored ?? raw, Math.round(origW * keep), Math.round(origH * keep));
 }
 
 /** Puts the original photo back around the furniture. Null when no furniture was found. */
-async function restoreRoom(
-  picture: string, original: HTMLImageElement, product?: ProductInPlace, shapes?: ObjectShapes | null,
-): Promise<string | null> {
+async function restoreRoom(picture: string, original: HTMLImageElement, product?: ProductInPlace): Promise<string | null> {
   try {
     // Never wider than the picture shown in the end: more would only cost time on a phone.
     const widest = Math.round(original.width * Math.max(1, RENDER_LONG_SIDE / Math.max(original.width, original.height)));
     const canvas = keepRoom(original, await loadImage(picture), product, widest);
     console.log(`[Furora] original room restored: ${canvas ? "yes" : "no"}`);
-    if (canvas && shapes) {
-      try {
-        const result = readPixels(canvas, canvas.width, canvas.height);
-        putObjectsBack(readPixels(original, canvas.width, canvas.height), result, shapes);
-        writePixels(result, canvas);
-      } catch (err) {
-        console.warn("[Furora] could not put back the things in front", err);
-      }
-    }
     return canvas ? canvas.toDataURL("image/jpeg", 0.95) : null;
   } catch (err) {
     console.warn("[Furora] could not restore the original room", err);

@@ -7,8 +7,6 @@
 // For a sofa it returns lines along the walls instead of one spot (used by sofaGuide.ts), and with
 // { photos, kind: "sofa" } the shape of the sofa in the shop's photos.
 //
-// kind "front" returns outlines of the things standing in front of the sofa (used by keepObjects.ts).
-//
 // With { photos } instead, it tells which product photos show an extendable table closed. Shops
 // mix photos of the closed and the extended table; sending both to the image model makes it draw
 // a random length in between. (Same file because Vercel's Hobby plan allows 12 functions.)
@@ -143,34 +141,6 @@ The room has two wall directions at a right angle to each other. Picture the roo
 - corner_left, corner_right: ON THE FLOOR, one point further along the left wall and one further along the right wall, both starting from corner.
 - back_left, back_right: ON THE FLOOR, the left and right end of the stretch of wall that a straight sofa's back would stand along, normally the longest straight back of the old sofa. The new sofa is centred between them.`;
 
-const outline = { type: "array", items: point };
-const frontSchema = {
-  type: "object",
-  properties: {
-    parts: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: { name: { type: "string" }, see_through: { type: "boolean" }, outline, openings: { type: "array", items: outline } },
-        required: ["name", "see_through", "outline", "openings"],
-        additionalProperties: false,
-      },
-    },
-    old_sofa: { type: "array", items: outline },
-  },
-  required: ["parts", "old_sofa"],
-  additionalProperties: false,
-};
-
-const frontPrompt = (width: number, height: number) => `This room photo is ${width}x${height} pixels. The sofa in it will be replaced, and everything standing in front of it or right beside it has to stay exactly as it is. Trace those things. Return every position as pixel coordinates of this image (x to the right, y down, origin top-left). An outline is a list of corner points in order around the shape, exactly on its visible edge: only the real corners for straight shapes (never points along a straight side), 10 to 24 evenly spread points for round ones. Follow the outer edge closely, and run along the photo's border where a thing is cut off by it.
-
-- parts: one entry for each whole thing. name says in a few words what it is, with its colour, such as "wooden dining table with papers". Things that are NOT part of the sofa and either hide some of it from the camera, or stand on the floor in front of it or directly beside it: coffee table or dining table, chairs, stools, baskets, lamps, plants, shoes, toys. Things partly cut off by the edge of the photo count too. Include what lies on or hangs over them (cloth, vase, papers), in the same outline where it is attached.
-  outline: ONE line around the outside of the whole thing with everything on it, from its top down to its feet. Between two feet it runs straight from foot to foot. Trace only what is visible.
-  openings: the gaps inside that outline through which nothing but floor, wall or sofa is seen: between and beside the legs under a table, between a shelf and the board above it, between the two halves of a chair's back. One outline for each separate gap, as large as the gap really is. An opening ends where any part of the thing begins: look closely for the thin or dark ones, such as a frame or second board under the table top, rails, crossbars, a shelf edge, the things lying on a shelf, and legs further back; none of these may lie inside an opening. A gap that is open at the bottom, between two feet, continues a little below the line from foot to foot. Leave out gaps that are only a few pixels wide. Empty for things without gaps.
-  see_through: true ONLY for things through which the background is clearly seen: clear glass (vase, glass top), loose twigs or thin leaves, lace. False for everything else, also for milky or tinted plastic, storage boxes and baskets. Trace those as entries of their own, also when they stand on a table; the solid flowers or wrapping next to them are another entry.
-  Leave out the sofa itself, its footstool or loose sections, and everything lying ON the sofa (cushions, blankets, bags, clothes, remotes): those disappear with it. Leave out things standing behind the sofa, things further than about 30 cm from it that hide none of it, rugs, curtains, and anything on the walls. An empty list is fine. Before you answer, go over each thing once more: whatever lies outside the outline or inside an opening will be missing from the final picture.
-- old_sofa: one or more outlines around the visible area of the old sofa, with its footstool or loose sections and everything lying on it.`;
-
 const parseImage = (dataUrl: unknown) => String(dataUrl ?? "").match(/^data:([^;]+);base64,(.+)$/);
 const imageBlock = (m: RegExpMatchArray) =>
   ({ type: "image", source: { type: "base64", media_type: m[1], data: m[2] } });
@@ -245,9 +215,6 @@ export default async function handler(req: any, res: any) {
 
   if (kind === "sofa")
     return res.json(await ask(key, "claude-place-sofa", "low", sofaSchema, [imageBlock(match), { type: "text", text: sofaPrompt(width!, height!) }]));
-
-  if (kind === "front")
-    return res.json(await ask(key, "claude-front", "low", frontSchema, [imageBlock(match), { type: "text", text: frontPrompt(width!, height!) }]));
 
   const item = kind === "chair" ? "chair" : "table";
   const spotText = item === "chair"

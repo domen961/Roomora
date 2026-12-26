@@ -249,21 +249,3 @@ export function drawSofaGuide(box: SofaBox, W: number, H: number): string {
   outline(box.floor, "#0066ff");
   return canvas.toDataURL("image/png");
 }
-
-/** The outer line around everything the sofa can cover in the photo. */
-export function sofaOutline(box: SofaBox): Point[] {
-  const all = [...box.floor, ...box.back.flat()].sort((a, b) => a.x - b.x || a.y - b.y);
-  const side = (points: Point[]) => {
-    const line: Point[] = [];
-    for (const p of points) {
-      while (line.length > 1) {
-        const [a, b] = line.slice(-2);
-        if ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 0) break;
-        line.pop();
-      }
-      line.push(p);
-    }
-    return line.slice(0, -1);
-  };
-  return [...side(all), ...side(all.reverse())];
-}
