@@ -98,7 +98,7 @@ export function findCamera(refs: PlacementSpot["refs"], imageW: number, imageH: 
  * the outline of its top. A side that runs away from the camera looks short in the photo, so this
  * can't be judged by eye. Null when the top is about as long as wide, or the size is impossible.
  */
-export function measureTop(m: PlacementSpot, imageW: number, imageH: number, camera: Camera): { along: Point; centre: Point } | null {
+export function measureTop(m: PlacementSpot, imageW: number, imageH: number, camera: Camera): { along: Point; centre: Point; short: number } | null {
   const high = m.old_top_height_cm ?? 0, outline = (m.old_top ?? []).filter(isPoint);
   if (outline.length < 6 || high < 30 || high > 115 || camera.heightCm <= high + 20) return null;
   const cam = lens(imageW, imageH, { ...camera, heightCm: camera.heightCm - high });   // the top's own level
@@ -124,7 +124,20 @@ export function measureTop(m: PlacementSpot, imageW: number, imageH: number, cam
   // The factor lies between that of a rectangle (3.46) and an ellipse (4).
   const long = 3.7 * Math.sqrt(mean + spread), short = 3.7 * Math.sqrt(Math.max(0, mean - spread));
   if (!(long >= short * 1.15 && short >= 35 && long <= 450)) return null;
-  return { along: { x: Math.cos(turn), y: Math.sin(turn) }, centre: { x: o.x + cx, y: o.y + cy } };
+  return { along: { x: Math.cos(turn), y: Math.sin(turn) }, centre: { x: o.x + cx, y: o.y + cy }, short };
+}
+
+/** Usual widths of a dining table and of a coffee table in cm; a tablecloth is easily traced a little too wide. */
+const USUAL_WIDTH = { dining: [75, 130], coffee: [45, 90] };
+
+/**
+ * Corrects the camera height when it makes the old table impossibly wide or narrow, because the new
+ * one would then come out too small or too large. Only the scale changes, not the direction.
+ */
+function fitToTop(camera: Camera, short: number, high: number): Camera {
+  const [least, most] = high >= 60 ? USUAL_WIDTH.dining : USUAL_WIDTH.coffee;
+  const scale = Math.min(most, Math.max(least, short)) / short;
+  return { ...camera, heightCm: Math.min(200, high + (camera.heightCm - high) * scale) };
 }
 
 /**
@@ -136,12 +149,17 @@ export function computePlacement(
   m: PlacementSpot, imageW: number, imageH: number, size: Size, kind: "table" | "chair" = "table",
 ): PlacementBox | null {
   if (!m.floor_visible || !isPoint(m.spot)) return null;
-  const camera = findCamera(m.refs ?? [], imageW, imageH);
-  if (!camera || camera.heightCm <= size.heightCm + 20) return null;
-  const cam = lens(imageW, imageH, camera);
+  let camera = findCamera(m.refs ?? [], imageW, imageH);
+  if (!camera) return null;
 
   // Feet that can be seen show best how the old table stands; otherwise its top does.
-  const measured = kind === "table" && m.edge_from !== "table_feet" ? measureTop(m, imageW, imageH, camera) : null;
+  let measured = kind === "table" && m.edge_from !== "table_feet" ? measureTop(m, imageW, imageH, camera) : null;
+  if (measured) {
+    camera = fitToTop(camera, measured.short, m.old_top_height_cm!);
+    measured = measureTop(m, imageW, imageH, camera) ?? measured;
+  }
+  if (camera.heightCm <= size.heightCm + 20) return null;
+  const cam = lens(imageW, imageH, camera);
   const spot = (measured && cam.toPhoto(measured.centre, 0)) ?? m.spot;
 
   /** Direction of the long side on the floor (chair: side to side, with its front at +width). */
@@ -154,7 +172,8 @@ export function computePlacement(
       return { x: fy, y: -fx };
     };
   } else if (measured) {
-    along = () => measured.along;
+    const direction = measured.along;
+    along = () => direction;
   } else {
     if (!isPoint(m.edge_start) || !isPoint(m.edge_end)) return null;
     const a = cam.toFloor(m.edge_start), b = cam.toFloor(m.edge_end);
