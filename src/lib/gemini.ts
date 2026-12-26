@@ -905,7 +905,9 @@ export async function placeInRoom(
     : "";
 
   const closedText = eraseLabel === "table"
-    ? ` If this ${productLabel} can be extended, show it CLOSED, at its shortest: no inserted extension panels.`
+    ? ` If this ${productLabel} can be extended, show it CLOSED, at its shortest: no inserted extension panels.` +
+      // Turned away from the camera, the model tends to add a second seam along the table.
+      ` SEAMS: before drawing, count the joint lines across the top in the reference photo(s) and note whether each runs across the table (from one long side to the other) or along it (from one end to the other). The result has exactly those lines, in the same place and direction relative to the table itself, however the table is turned in the room. Never add a line, and never divide the top into more panels than the reference photo(s) show; a top without seams stays one unbroken surface.`
     : "";
 
   const promptText = (guided: boolean) =>
