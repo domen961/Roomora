@@ -307,6 +307,7 @@ async function findSpot(roomResized: string, kind: GuidedKind): Promise<Placemen
     floor_visible: found.floor_visible,
     spot: up(found.spot), edge_start: up(found.edge_start), edge_end: up(found.edge_end),
     refs: found.refs.map((r) => ({ ...r, base: up(r.base), top: up(r.top) })),
+    edge_from: found.edge_from, old_top: found.old_top?.map(up), old_top_height_cm: found.old_top_height_cm,
   };
   if (knownSpots.size >= 3) knownSpots.delete(knownSpots.keys().next().value!);
   knownSpots.set(cacheKey, spot);

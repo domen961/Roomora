@@ -17,6 +17,10 @@ export interface PlacementSpot {
   edge_start: Point;
   edge_end: Point;
   refs: Array<{ name: string; height_cm: number; base: Point; top: Point }>;
+  /** Tables only: what the edge was read from, and the outline of the old table's top. */
+  edge_from?: "table_feet" | "table_top" | "room";
+  old_top?: Point[];
+  old_top_height_cm?: number;
 }
 
 export interface Size { lengthCm: number; widthCm: number; heightCm: number }
@@ -90,6 +94,40 @@ export function findCamera(refs: PlacementSpot["refs"], imageW: number, imageH: 
 }
 
 /**
+ * Direction of the long side (unit vector) and centre of the old table on the floor, measured from
+ * the outline of its top. A side that runs away from the camera looks short in the photo, so this
+ * can't be judged by eye. Null when the top is about as long as wide, or the size is impossible.
+ */
+export function measureTop(m: PlacementSpot, imageW: number, imageH: number, camera: Camera): { along: Point; centre: Point } | null {
+  const high = m.old_top_height_cm ?? 0, outline = (m.old_top ?? []).filter(isPoint);
+  if (outline.length < 6 || high < 30 || high > 115 || camera.heightCm <= high + 20) return null;
+  const cam = lens(imageW, imageH, { ...camera, heightCm: camera.heightCm - high });   // the top's own level
+  const flat = outline.map(cam.toFloor);
+  if (!flat.every(isPointOrNull)) return null;
+  // How the whole area is spread out, not its outermost points: a few inexact ones hardly matter.
+  const o = flat[0]!;
+  let area = 0, sx = 0, sy = 0, xx = 0, yy = 0, xy = 0;
+  flat.forEach((p, i) => {
+    const q = flat[(i + 1) % flat.length]!;
+    const ax = p!.x - o.x, ay = p!.y - o.y, bx = q.x - o.x, by = q.y - o.y, c = ax * by - bx * ay;
+    area += c / 2;
+    sx += (c * (ax + bx)) / 6;
+    sy += (c * (ay + by)) / 6;
+    xx += (c * (ax * ax + ax * bx + bx * bx)) / 12;
+    yy += (c * (ay * ay + ay * by + by * by)) / 12;
+    xy += (c * (2 * ax * ay + ax * by + bx * ay + 2 * bx * by)) / 24;
+  });
+  if (Math.abs(area) < 1000) return null;
+  const cx = sx / area, cy = sy / area;
+  const vx = xx / area - cx * cx, vy = yy / area - cy * cy, vxy = xy / area - cx * cy;
+  const mean = (vx + vy) / 2, spread = Math.hypot((vx - vy) / 2, vxy), turn = Math.atan2(2 * vxy, vx - vy) / 2;
+  // The factor lies between that of a rectangle (3.46) and an ellipse (4).
+  const long = 3.7 * Math.sqrt(mean + spread), short = 3.7 * Math.sqrt(Math.max(0, mean - spread));
+  if (!(long >= short * 1.15 && short >= 35 && long <= 450)) return null;
+  return { along: { x: Math.cos(turn), y: Math.sin(turn) }, centre: { x: o.x + cx, y: o.y + cy } };
+}
+
+/**
  * Returns the outline in the photo, or null when the measurements don't make sense. A table runs
  * parallel to the measured edge; a chair is turned a little away from the camera, towards the
  * wider side of the photo. For a chair, length is its width from side to side.
@@ -102,6 +140,10 @@ export function computePlacement(
   if (!camera || camera.heightCm <= size.heightCm + 20) return null;
   const cam = lens(imageW, imageH, camera);
 
+  // Feet that can be seen show best how the old table stands; otherwise its top does.
+  const measured = kind === "table" && m.edge_from !== "table_feet" ? measureTop(m, imageW, imageH, camera) : null;
+  const spot = (measured && cam.toPhoto(measured.centre, 0)) ?? m.spot;
+
   /** Direction of the long side on the floor (chair: side to side, with its front at +width). */
   let along: (c: Point) => Point;
   if (kind === "chair") {
@@ -111,6 +153,8 @@ export function computePlacement(
       const fx = tx * Math.cos(turn) - ty * Math.sin(turn), fy = tx * Math.sin(turn) + ty * Math.cos(turn);
       return { x: fy, y: -fx };
     };
+  } else if (measured) {
+    along = () => measured.along;
   } else {
     if (!isPoint(m.edge_start) || !isPoint(m.edge_end)) return null;
     const a = cam.toFloor(m.edge_start), b = cam.toFloor(m.edge_end);
@@ -120,8 +164,8 @@ export function computePlacement(
     along = () => ({ x: (b.x - a.x) / span, y: (b.y - a.y) / span });
   }
 
-  const boxAt = (spot: Point): PlacementBox | null => {
-    const c = cam.toFloor(spot);
+  const boxAt = (at: Point): PlacementBox | null => {
+    const c = cam.toFloor(at);
     if (!c) return null;
     const { x: ux, y: uy } = along(c);
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
@@ -144,10 +188,10 @@ export function computePlacement(
 
   // Use the measured spot. If the table would be cut off there, slide it towards the middle, and
   // accept one corner outside the photo only when nothing better exists.
-  const middle = { x: imageW / 2, y: Math.min(m.spot.y, imageH * 0.7) };
+  const middle = { x: imageW / 2, y: Math.min(spot.y, imageH * 0.7) };
   for (const cornersNeeded of [4, 3]) {
     for (let k = 0; k <= 1; k += 0.1) {
-      const box = boxAt({ x: m.spot.x + (middle.x - m.spot.x) * k, y: m.spot.y + (middle.y - m.spot.y) * k });
+      const box = boxAt({ x: spot.x + (middle.x - spot.x) * k, y: spot.y + (middle.y - spot.y) * k });
       if (box && box.top.filter(inside).length >= cornersNeeded &&
           (kind === "table" || box.floor.filter(inside).length >= cornersNeeded)) return box;
     }
