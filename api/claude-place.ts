@@ -62,19 +62,45 @@ const closedSchema = {
       type: "array",
       items: {
         type: "object",
-        properties: { photo: { type: "integer" }, state: { type: "string", enum: ["closed", "extended", "unclear"] } },
-        required: ["photo", "state"],
+        properties: {
+          photo: { type: "integer" },
+          state: { type: "string", enum: ["closed", "extended", "unclear"] },
+          seams: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { runs: { type: "string", enum: ["across", "along"] }, position: { type: "number" } },
+              required: ["runs", "position"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["photo", "state", "seams"],
         additionalProperties: false,
       },
     },
+    base: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["pedestal", "other"] },
+        length_percent: { type: "number" },
+        width_percent: { type: "number" },
+      },
+      required: ["kind", "length_percent", "width_percent"],
+      additionalProperties: false,
+    },
   },
-  required: ["photos"],
+  required: ["photos", "base"],
   additionalProperties: false,
 };
 
 const closedPrompt = (count: number) => `These ${count} photos show the same table. Some tables extend: the top slides apart and extra panels go in the gap. For each photo say whether the table is "closed" (its shortest form) or "extended" (longer, with one or more inserted panels, or with the top pulled apart).
 
-Look at the seams across the top: a closed extendable table usually has one seam in the middle or none; an extended one has two or more seams with a panel between them. Also compare how long the top is relative to the base, allowing for the camera angle. If the table is the same length in every photo, mark every photo "closed". Use "unclear" only if the top cannot be judged, for example in a close-up.`;
+Look at the seams across the top: a closed extendable table usually has one seam in the middle or none; an extended one has two or more seams with a panel between them. Also compare how long the top is relative to the base, allowing for the camera angle. If the table is the same length in every photo, mark every photo "closed". Use "unclear" only if the top cannot be judged, for example in a close-up.
+
+For each photo also list the seams: the joint lines you can really see in the table's top. Leave out wood grain, reflections and the edge of the top; an empty list if there are none. runs: "across" if the seam goes from one LONG side of the top to the other, "along" if it goes from one END to the other. Judge this by the table itself, not by the direction on the page. position: where it lies, in percent. For "across", 0 is the end of the table on the left of the photo and 100 the other end; for "along", 0 is the long side nearer to the camera and 100 the other one. A seam exactly in the middle is 50.
+
+base: kind is "pedestal" if the table stands on ONE solid central column or block, "other" for separate legs, two supports or anything else. For a pedestal, give the area it covers at FLOOR level: length_percent = its size along the table's length, in percent of the length of the CLOSED top; width_percent = its size along the table's width, in percent of the width of the top. A photo straight from the front shows only the length; judge the width from a photo that shows the table at an angle, allowing for perspective. Use 0 for both if the kind is "other".`;
 
 const line = {
   type: "object",

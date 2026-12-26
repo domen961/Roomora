@@ -1,7 +1,7 @@
 // All image generation runs on OpenAI (server proxy /api/openai-image). Gemini was
 // fully removed — no client-exposed key, no Google dependency.
 import { MAX_PHOTOS, withoutCopies } from "./productPhotos";
-import { computePlacement, drawPlacementGuide, type PlacementSpot } from "./placementGuide";
+import { computePlacement, drawPlacementGuide, type PlacementSpot, type Seam, type TableDetails } from "./placementGuide";
 import { computeSofaPlacement, drawSofaGuide, type SofaShape, type SofaSpot } from "./sofaGuide";
 import { keepRoom, type ProductInPlace } from "./keepRoom";
 
@@ -314,45 +314,64 @@ async function findSpot(roomResized: string, kind: GuidedKind): Promise<Placemen
   return spot;
 }
 
+/** Photos of the closed table, and what they show of it (null when that was not read). */
+interface ClosedPhotos { photos: string[]; details: TableDetails | null }
+interface ClosedAnswer {
+  photos: Array<{ photo: number; state: string; seams?: Seam[] }>;
+  base?: { kind: string; length_percent: number; width_percent: number };
+}
+
 // Which photos show the table closed, remembered so trying again asks only once.
-const knownClosed = new Map<string, number[]>();
+const knownClosed = new Map<string, { keep: number[]; details: TableDetails | null }>();
 
 /**
  * Extendable tables are always shown closed, so photos of the extended table are left out.
  * Returns the photos unchanged when they all show the same length or can't be judged.
  */
-async function closedPhotosOnly(photos: string[]): Promise<string[]> {
-  if (photos.length < 2) return photos;
+async function closedPhotosOnly(photos: string[]): Promise<ClosedPhotos> {
+  if (photos.length < 2) return { photos, details: null };
   const cacheKey = photos.join("|");
-  let keep = knownClosed.get(cacheKey);
-  if (!keep) {
+  let known = knownClosed.get(cacheKey);
+  if (!known) {
     try {
       const res = await fetch("/api/claude-place", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ photos }),
       });
-      const found = res.ok ? (await res.json()) as { photos: Array<{ photo: number; state: string }> } | null : null;
-      if (!found) return photos;
+      const found = res.ok ? (await res.json()) as ClosedAnswer | null : null;
+      if (!found) return { photos, details: null };
       const closed = found.photos.filter((p) => p.state === "closed").map((p) => p.photo - 1);
       const extended = found.photos.some((p) => p.state === "extended");
-      keep = photos.map((_, i) => i).filter((i) => !extended || !closed.length || closed.includes(i));
+      const keep = photos.map((_, i) => i).filter((i) => !extended || !closed.length || closed.includes(i));
       if (knownClosed.size >= 5) knownClosed.delete(knownClosed.keys().next().value!);
-      knownClosed.set(cacheKey, keep);
+      // The first closed photo decides. More than three seams would be a misreading.
+      const seams = found.photos.find((p) => p.photo - 1 === closed[0])?.seams
+        ?.filter((s) => s.position > 5 && s.position < 95) ?? [];
+      const b = found.base, sensible = (percent: number) => percent >= 10 && percent <= 100;
+      known = { keep, details: {
+        seams: seams.length <= 3 ? seams : [],
+        base: b?.kind === "pedestal" && sensible(b.length_percent) && sensible(b.width_percent)
+          ? { length: b.length_percent, width: b.width_percent } : null,
+      } };
+      knownClosed.set(cacheKey, known);
     } catch (err) {
       console.warn("[Furora] closed/extended check failed:", err);
-      return photos;
+      return { photos, details: null };
     }
   }
+  const { keep, details } = known;
   console.log(`[Furora] product photos used: ${keep.map((i) => i + 1).join(", ")} of ${photos.length}`);
-  return photos.filter((_, i) => keep.includes(i));
+  return { photos: photos.filter((_, i) => keep.includes(i)), details };
 }
 
 /** The drawn box, and the part of the photo it covers. */
-interface Guide { markup: string; area: Omit<ProductInPlace, "photo"> }
+interface Guide { markup: string; area: Omit<ProductInPlace, "photo">; lengthArrow: boolean; seamCount: number; base: boolean }
 
 /** Draws where the furniture goes, or returns null when the room couldn't be measured well enough. */
-async function buildGuide(roomResized: string, kind: GuidedKind, dims?: ProductDimensions): Promise<Guide | null> {
+async function buildGuide(
+  roomResized: string, kind: GuidedKind, dims?: ProductDimensions, details?: Promise<TableDetails | null>,
+): Promise<Guide | null> {
   if (kind === "table" && (!dims?.length_cm || !dims.width_cm || !dims.height_cm)) return null;
   try {
     const spot = await findSpot(roomResized, kind);
@@ -361,7 +380,7 @@ async function buildGuide(roomResized: string, kind: GuidedKind, dims?: ProductD
     const l = dims?.length_cm, w = dims?.width_cm, h = dims?.height_cm;
     const box = computePlacement(spot, room.width, room.height, kind === "chair"
       ? { lengthCm: w || l || USUAL_CHAIR.across, widthCm: (w && l) || USUAL_CHAIR.deep, heightCm: h || USUAL_CHAIR.height }
-      : { lengthCm: Math.max(l!, w!), widthCm: Math.min(l!, w!), heightCm: h! }, kind);
+      : { lengthCm: Math.max(l!, w!), widthCm: Math.min(l!, w!), heightCm: h! }, kind, await details);
     if (!box) return null;
     // A little room around the box: armrests and legs may stick out.
     const xs = [...box.top, ...box.floor].map((p) => p.x / room.width), ys = [...box.top, ...box.floor].map((p) => p.y / room.height);
@@ -369,6 +388,9 @@ async function buildGuide(roomResized: string, kind: GuidedKind, dims?: ProductD
     return {
       markup: drawPlacementGuide(box, room.width, room.height),
       area: { left: l0 - dx, right: r0 + dx, top: t0 - dy, bottom: b0 + dy },
+      lengthArrow: !!box.length,
+      seamCount: box.seams?.length ?? 0,
+      base: !!box.base,
     };
   } catch {
     return null;
@@ -842,18 +864,19 @@ export async function placeInRoom(
   const isSofa = eraseLabel === "sofa";
   const isChair = eraseLabel === "chair";
 
-  const products = (async () => {
+  const closedProducts = (async (): Promise<ClosedPhotos> => {
     const urls = await withoutCopies(await Promise.all(productImages.slice(0, MAX_PHOTOS).map(toDataUrl)));
     // The main photo sets the look; extra angles can be smaller.
     const prepared = await Promise.all(urls.map((img, i) =>
       i === 0 ? prepareProductImage(img, MAIN_PHOTO_SIZE, MAIN_PHOTO_SIZE, 0.92) : prepareProductImage(img, 768, 768, 0.9)));
-    return eraseLabel === "table" ? closedPhotosOnly(prepared) : prepared;
+    return eraseLabel === "table" ? closedPhotosOnly(prepared) : { photos: prepared, details: null };
   })();
+  const products = closedProducts.then((p) => p.photos);
   const [measurement, productResized, areaGuide, sofaMarkup, closeUp] = await Promise.all([
     measureRoom(roomResized),
     products,
     // Tables and chairs: decide position, angle and size here instead of leaving it to the model.
-    eraseLabel === "table" || isChair ? buildGuide(roomResized, isChair ? "chair" : "table", dimensions) : Promise.resolve(null),
+    eraseLabel === "table" || isChair ? buildGuide(roomResized, isChair ? "chair" : "table", dimensions, closedProducts.then((p) => p.details).catch(() => null)) : Promise.resolve(null),
     isSofa ? buildSofaGuide(roomResized, products, dimensions) : Promise.resolve(null),
     // Upholstery only: a table's grain and shape are clear enough from the photo itself.
     isSofa || isChair ? toDataUrl(productImages[0] ?? "").then((url) => materialCloseUp(url, 1024)).catch(() => null) : Promise.resolve(null),
@@ -890,8 +913,19 @@ export async function placeInRoom(
   const sofaText =
     `Erase the old ${eraseLabel} completely${sectionalClause} Restore the floor and walls behind it. Then place the ${productLabel} exactly where the outline drawn over the first image shows. The BLUE outline is the area of floor it covers: its outer edges at floor level run along the blue lines on every side and fill the outline from end to end. The RED panels stand upright on the outer back edge of that area: the back of the ${productLabel} stands against them, and its highest point reaches their top edge. A side that has no backrest in the reference photo stays without one. ` +
     `PERSPECTIVE: the outline follows the room's walls and floorboards exactly. Every long straight line of the ${productLabel} (front edge, base, seat seams, top of the back) runs parallel to the blue lines on its own side, so it shares the vanishing points of the walls; do not carry over the perspective of the reference photo. Where furniture or objects in the room stand in front of the outline, they stay and hide that part of the ${productLabel}: do not shorten, shift or turn it to avoid them. Position, angle and size are measured and final, even where the old ${eraseLabel} was larger or smaller. The coloured lines are instructions only: none of them may be visible in the finished photo.`;
+  // Shop photos show most tables from the front. The model turns the shape of the table to fit the
+  // outline, but left the grain, seams and base the way they are in that photo.
+  const seamCount = areaGuide?.seamCount ?? 0;
+  const lengthText = (areaGuide?.lengthArrow
+    ? ` LENGTH: the GREEN double arrow beside the outline shows which way the LENGTH of the ${productLabel} runs in this room, from one end to the other. Wood grain is fixed to the table and turns with it: grain that runs along the length in the reference photo(s) runs PARALLEL to the green arrow here. Do not copy the direction it has on the page of the reference photo(s).`
+    : "") + (seamCount
+    ? ` JOINT: the thin MAGENTA ${seamCount === 1 ? "line" : "lines"} inside the red outline ${seamCount === 1 ? "marks the one place" : `mark the ${seamCount} places`} where the top of the ${productLabel} is divided. Draw its real joint, as fine and dark as in the reference photo(s), exactly on ${seamCount === 1 ? "that line, from edge to edge. The top has no other joint" : "those lines, from edge to edge. The top has no other joints"}, whatever direction it has on the page of the reference photo(s).`
+    : "");
+  const baseText = areaGuide?.base
+    ? ` BASE: the CYAN outline on the floor, inside the blue one, is the exact area the base of the ${productLabel} covers where it meets the floor. The base is turned together with the top: at floor level it touches all four sides of the cyan outline and nowhere goes beyond it. Draw the side of the base that faces this camera only as wide as the cyan outline is there, even if the reference photo(s) show a wider side of it. Its shape, slant and rounded corners stay as in the reference photo(s).`
+    : "";
   const positionText = (guided: boolean) => isChair ? chairText(guided) : guided && isSofa ? sofaText : guided
-    ? `If a ${eraseLabel} already stands where the outline is, erase it completely, together with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. Place the ${productLabel} exactly where the outline drawn over the first image shows. The RED outline is the rectangle its top surface fills, at its real height; the BLUE outline is the area of floor directly below it. The top touches all four sides of the red outline, its long side runs along the long sides of the outline, and its base stands centered inside the blue outline. Position, angle and size are measured and final: do not move, rotate, enlarge or shrink it. The coloured lines are instructions only: none of them may be visible in the finished photo.`
+    ? `If a ${eraseLabel} already stands where the outline is, erase it completely, together with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. Place the ${productLabel} exactly where the outline drawn over the first image shows. The RED outline is the rectangle its top surface fills, at its real height; the BLUE outline is the area of floor directly below it. The top touches all four sides of the red outline, its long side runs along the long sides of the outline, and its base stands centered inside the blue outline. Position, angle and size are measured and final: do not move, rotate, enlarge or shrink it.${baseText}${lengthText} The coloured lines are instructions only: none of them may be visible in the finished photo.`
     : `Replace the existing ${eraseLabel} in the room with the ${productLabel}. Erase the old ${eraseLabel} completely${sectionalClause} and place the ${productLabel} in the same spot — against the same wall, centered on the footprint the old ${eraseLabel} occupied. ORIENTATION: rotate it to match the old ${eraseLabel} exactly — its back flush and parallel to the wall behind it, squared to the room so it runs parallel to that wall and perpendicular to the side walls, aligned with the floorboards and the floor/wall lines. Do NOT angle or twist it out into the room.`;
   const sizeText = (guided: boolean) => guided ? "" : `${dimNote}${scaleNote}`;
   // Customers want to see the product itself, so nothing from the old furniture moves onto it.
@@ -904,10 +938,10 @@ export async function placeInRoom(
     ? ` SHAPE: before drawing, count the sides, seats, back cushions and armrests of the ${productLabel} in the reference photo(s) and note where each one is. The result has exactly those: a straight sofa stays straight, an L-shape keeps exactly two sides and one corner. Never add a chaise, footstool or extra section at either end. The old sofa's shape and size say nothing about the new one: where the old one had a section that the ${productLabel} lacks, show bare floor and wall.`
     : "";
 
-  const closedText = eraseLabel === "table"
+  const closedText = (guided: boolean) => eraseLabel === "table"
     ? ` If this ${productLabel} can be extended, show it CLOSED, at its shortest: no inserted extension panels.` +
       // Turned away from the camera, the model tends to add a second seam along the table.
-      ` SEAMS: before drawing, count the joint lines across the top in the reference photo(s) and note whether each runs across the table (from one long side to the other) or along it (from one end to the other). The result has exactly those lines, in the same place and direction relative to the table itself, however the table is turned in the room. Never add a line, and never divide the top into more panels than the reference photo(s) show; a top without seams stays one unbroken surface.`
+      (guided && seamCount ? `` : ` SEAMS: before drawing, count the joint lines across the top in the reference photo(s) and note whether each runs across the table (from one long side to the other) or along it (from one end to the other). The result has exactly those lines, in the same place and direction relative to the table itself, however the table is turned in the room. Never add a line, and never divide the top into more panels than the reference photo(s) show; a top without seams stays one unbroken surface.`)
     : "";
 
   const promptText = (guided: boolean) =>
@@ -923,7 +957,7 @@ export async function placeInRoom(
       : productDescription ? ` (${productDescription})` : ``) + `\n\n` +
     `${emptyText}\n\n` +
     `CRITICAL: keep the original room photo as it is otherwise — the SAME camera angle, perspective and framing, the SAME flooring (identical wood-plank/tile DIRECTION, pattern and joints — do not rotate, re-lay or re-render the floor; where you remove the old ${eraseLabel}, fill with floor that continues the existing planks in the same direction), and every other object (walls, window, curtains, artwork, rug, tables, lamps). Keep ${otherTypes} untouched.${keepSofaClause} Do NOT straighten, zoom or reframe. Things standing next to, in front of or behind the ${productLabel} keep their exact outline, size and position, to the pixel: never shrink, shift, bend or trim them to make room for it; let them overlap it, or let it overlap them, as they would in reality. The one thing that MUST change around the ${productLabel} is light: the floor, rug, walls and furniture near it have to show the shadows and reflections it really causes, as described under LIGHTING.\n\n` +
-    `Place exactly ONE ${productLabel} with the same shape and configuration as the reference. STRUCTURE: assemble it correctly with its parts properly stacked and aligned exactly as in the reference — a top or surface must sit CENTERED, level and symmetric directly over its base, pedestal or legs (never shifted, tilted or offset to one side, never floating). Do not duplicate, extend, or reshape it into a larger/L-shaped/sectional arrangement even if the old ${eraseLabel} was bigger. If it is smaller than the old furniture, leave the extra as empty floor. It stands with its full weight flat on the floor.${shapeText}${closedText}${sizeText(guided)}\n\n` +
+    `Place exactly ONE ${productLabel} with the same shape and configuration as the reference. STRUCTURE: assemble it correctly with its parts properly stacked and aligned exactly as in the reference — a top or surface must sit CENTERED, level and symmetric directly over its base, pedestal or legs (never shifted, tilted or offset to one side, never floating). Do not duplicate, extend, or reshape it into a larger/L-shaped/sectional arrangement even if the old ${eraseLabel} was bigger. If it is smaller than the old furniture, leave the extra as empty floor. It stands with its full weight flat on the floor.${shapeText}${closedText(guided)}${sizeText(guided)}\n\n` +
     `LIGHTING: the result must look as if the ${productLabel} was physically standing in the room when this photo was taken — never like a cut-out pasted on top. First work out where the room's light comes from (windows, lamps, ceiling light), how strong and how warm or cool each source is, and which way existing objects cast their shadows. Then light the ${productLabel} with exactly that light: surfaces facing a source are brighter and take on its colour, surfaces facing away and undersides fall into shade. ` +
     `It must cast shadows consistent with the other objects in the photo: a tight dark contact shadow where it touches the floor, a broader soft shadow spreading away from the light, and clearly darker floor underneath it. If the floor is glossy, show its faint blurred reflection there and let it block reflections of the window or lamps behind it. Nearby surfaces pick up a subtle tint of its colour. Remove the shadows and reflections of the old ${eraseLabel}.\n\n` +
     `PHOTOREALISM: a REAL photograph, not a 3D/CGI render. Reproduce the true materials of the reference photo(s) at their real, fine scale, with natural highlights. Match this photo's own exposure, contrast, white balance, focus softness, lens character and sensor noise, so its edges are exactly as soft as those of the furniture beside it.`;

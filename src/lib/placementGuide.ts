@@ -23,10 +23,20 @@ export interface PlacementSpot {
   old_top_height_cm?: number;
 }
 
+/** A joint line in a table's top: from one long side to the other ("across") or from end to end. */
+export interface Seam { runs: "across" | "along"; position: number }
+
+/** What the shop's photos show of a table. `base`: floor area of a central column, in percent of the top. */
+export interface TableDetails { seams: Seam[]; base: { length: number; width: number } | null }
+
 export interface Size { lengthCm: number; widthCm: number; heightCm: number }
 
-/** Corners in photo pixels, in the same order for both: around the tabletop / the floor. */
-export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point] }
+/**
+ * Corners in photo pixels, in the same order for both: around the tabletop / the floor.
+ * `front`: which way a chair faces. `length`: which way a table's long side runs.
+ * `seams`: joint lines in a table's top. `base`: floor area of its central column.
+ */
+export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point]; length?: [Point, Point]; seams?: Array<[Point, Point]>; base?: Point[] }
 
 /** How far a chair is turned away from the camera: front, one side and depth are all visible. */
 const CHAIR_TURN_DEG = 35;
@@ -147,6 +157,7 @@ function fitToTop(camera: Camera, short: number, high: number): Camera {
  */
 export function computePlacement(
   m: PlacementSpot, imageW: number, imageH: number, size: Size, kind: "table" | "chair" = "table",
+  details: TableDetails | null = null,
 ): PlacementBox | null {
   if (!m.floor_visible || !isPoint(m.spot)) return null;
   let camera = findCamera(m.refs ?? [], imageW, imageH);
@@ -183,6 +194,7 @@ export function computePlacement(
     along = () => ({ x: (b.x - a.x) / span, y: (b.y - a.y) / span });
   }
 
+  const inside = (p: Point) => p.x >= 0 && p.x <= imageW && p.y >= 0 && p.y <= imageH;
   const boxAt = (at: Point): PlacementBox | null => {
     const c = cam.toFloor(at);
     if (!c) return null;
@@ -200,10 +212,35 @@ export function computePlacement(
       const from = ahead(size.widthCm / 2), to = ahead(size.widthCm / 2 + 35);
       if (!from || !to) return null;
       box.front = [from, to];
+    } else if (size.lengthCm >= size.widthCm * 1.1) {
+      // Beside the table, never on it: a line on the top could be mistaken for a seam.
+      const beside = [1, -1].flatMap((side) => {
+        const w = side * (size.widthCm / 2 + 14);
+        const [from, to] = [-0.4, 0.4].map((k) =>
+          cam.toPhoto({ x: c.x + ux * size.lengthCm * k - uy * w, y: c.y + uy * size.lengthCm * k + ux * w }, size.heightCm));
+        return from && to && inside(from) && inside(to) ? [[from, to] as [Point, Point]] : [];
+      });
+      box.length = beside.sort((a, b) => Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) - Math.hypot(a[1].x - a[0].x, a[1].y - a[0].y))[0];
+    }
+    // Without a clear length, "across" and "along" mean nothing.
+    if (kind === "table" && details && size.lengthCm >= size.widthCm * 1.1) {
+      const onTop = (l: number, w: number) =>
+        cam.toPhoto({ x: c.x + ux * l - uy * w, y: c.y + uy * l + ux * w }, size.heightCm);
+      if (details.base) {
+        const l = (size.lengthCm * details.base.length) / 200, w = (size.widthCm * details.base.width) / 200;
+        const base = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) =>
+          cam.toPhoto({ x: c.x + ux * i * l - uy * j * w, y: c.y + uy * i * l + ux * j * w }, 0));
+        if (base.every(isPointOrNull)) box.base = base;
+      }
+      box.seams = details.seams.flatMap(({ runs, position }) => {
+        const k = position / 100 - 0.5;
+        const [from, to] = [-0.5, 0.5].map((end) => runs === "across"
+          ? onTop(k * size.lengthCm, end * size.widthCm) : onTop(end * size.lengthCm, k * size.widthCm));
+        return from && to ? [[from, to] as [Point, Point]] : [];
+      });
     }
     return box;
   };
-  const inside = (p: Point) => p.x >= 0 && p.x <= imageW && p.y >= 0 && p.y <= imageH;
 
   // Use the measured spot. If the table would be cut off there, slide it towards the middle, and
   // accept one corner outside the photo only when nothing better exists.
@@ -237,6 +274,7 @@ export function drawPlacementGuide(box: PlacementBox, imageW: number, imageH: nu
   };
   outline(box.top, "#ff0000");
   outline(box.floor, "#0066ff");
+  if (box.base) outline(box.base, "#00e5ff");
   if (box.front) {
     // Upright edges make the box readable as a volume; the arrow shows where the front points.
     ctx.strokeStyle = "#ff0000";
@@ -247,6 +285,20 @@ export function drawPlacementGuide(box: PlacementBox, imageW: number, imageH: nu
     ctx.beginPath();
     ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y);
     for (const side of [-0.5, 0.5]) { ctx.moveTo(to.x, to.y); ctx.lineTo(to.x - head * Math.cos(angle + side), to.y - head * Math.sin(angle + side)); }
+    ctx.stroke();
+  }
+  ctx.lineWidth = Math.max(2, Math.round(Math.max(imageW, imageH) / 500));
+  ctx.strokeStyle = "#ff00ff";
+  for (const [a, b] of box.seams ?? []) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+  if (box.length) {
+    ctx.lineWidth = Math.max(3, Math.round(Math.max(imageW, imageH) / 300));
+    const [a, b] = box.length, angle = Math.atan2(b.y - a.y, b.x - a.x), head = ctx.lineWidth * 5;
+    ctx.strokeStyle = "#00cc44";
+    ctx.lineWidth *= 1.6;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+    for (const [tip, way] of [[b, -1], [a, 1]] as const)
+      for (const side of [-0.5, 0.5]) { ctx.moveTo(tip.x, tip.y); ctx.lineTo(tip.x + way * head * Math.cos(angle + side), tip.y + way * head * Math.sin(angle + side)); }
     ctx.stroke();
   }
   return canvas.toDataURL("image/png");
