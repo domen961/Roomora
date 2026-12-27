@@ -7,6 +7,7 @@ import { placeInRoom } from "@/lib/gemini";
 import { openCamera, ROOM_PHOTO_SIZE, takePhoto } from "@/lib/camera";
 import { consumeGenPoint } from "@/lib/quota";
 import { saveImage, shareImage } from "@/lib/saveImage";
+import { useKeepAwake } from "@/lib/keepAwake";
 import { t } from "@/lib/i18n";
 import Logo from "@/components/Logo";
 import VariantPicker from "@/components/VariantPicker";
@@ -58,6 +59,9 @@ export default function CapturePage() {
   const [resultImage, setResultImage] = useState<string | null>(null);
   const [lastPhoto,   setLastPhoto]   = useState<string>("");
   const regenCountRef = useRef(0);   // regenerations of the current photo (1st is free)
+  const owedRef       = useRef(false);   // a picture was allowed or paid for but never arrived
+  const [sameAgain, setSameAgain] = useState(false);   // the error screen offers the same photo again
+  useKeepAwake(phase === "generating");
 
   // ── Camera startup ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -87,18 +91,20 @@ export default function CapturePage() {
   }, [cameraKey, cameraFailed]);
 
   // ── Process a photo (direct mode: call Gemini right here on the phone) ─────
-  const processPhoto = async (photo: string, isRegen = false) => {
+  const processPhoto = async (photo: string, kind: "new" | "regen" | "again" = "new") => {
     if (!token) return;
     setLastPhoto(photo);   // store for regenerate
     setPhase("generating");
+    setSameAgain(false);
 
     // First regeneration of a photo is free; the initial generation and any later
     // regenerations consume a Gen Point. A new photo resets the free-regen allowance.
-    let charge = true;
-    if (isRegen) {
+    // A picture that never arrived is tried again without paying twice.
+    let charge = !owedRef.current;
+    if (kind === "regen") {
       regenCountRef.current += 1;
       if (regenCountRef.current === 1) charge = false;  // first regen free
-    } else {
+    } else if (kind === "new") {
       regenCountRef.current = 0;
     }
 
@@ -114,6 +120,7 @@ export default function CapturePage() {
             return;
           }
         }
+        owedRef.current = true;
 
         // Use the selected variant's images, or the base product images if index 0
         const activeImages = variantIndex === 0
@@ -132,6 +139,7 @@ export default function CapturePage() {
           },
           product.category,
         );
+        owedRef.current = false;
         setResultImage(result);
         setPhase("result");
 
@@ -155,6 +163,7 @@ export default function CapturePage() {
         // result will arrive via the Realtime subscription below
       }
     } catch (err) {
+      setSameAgain(owedRef.current);
       setError(err instanceof Error ? err.message : "Failed to generate");
       setPhase("error");
     }
@@ -256,7 +265,7 @@ export default function CapturePage() {
               <p className="text-white/45 text-xs">
                 {regenCountRef.current === 0 ? t("regenFree") : t("regenAgain")}
               </p>
-              <button onClick={() => processPhoto(lastPhoto, true)}
+              <button onClick={() => processPhoto(lastPhoto, "regen")}
                 className="w-full flex items-center justify-center gap-2 rounded-xl border border-white/25 bg-white/5 backdrop-blur-sm py-2.5 text-sm font-medium text-white/70 active:scale-95 transition-transform">
                 <RefreshCw className="h-4 w-4" />{t("regenerate")}
               </button>
@@ -296,11 +305,18 @@ export default function CapturePage() {
         <Logo />
         <AlertCircle className="h-12 w-12 text-destructive" />
         <p className="text-sm text-destructive max-w-xs">{error}</p>
+        {/* Paid for already: the same photo goes again. */}
+        {sameAgain && (
+          <button onClick={() => { setError(""); processPhoto(lastPhoto, "again"); }}
+            className="rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-black active:scale-95 transition-transform">
+            {t("tryAgain")}
+          </button>
+        )}
         <button
           onClick={() => { setPhase("idle"); setError(""); setCameraKey((k) => k + 1); }}
           className="text-xs text-muted-foreground hover:text-foreground underline"
         >
-          {t("tryAgain")}
+          {sameAgain ? t("newPhoto") : t("tryAgain")}
         </button>
       </div>
     );

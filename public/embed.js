@@ -120,7 +120,7 @@
     const iframe = document.createElement("iframe");
     iframe.className = "furora-iframe";
     iframe.src = url;
-    iframe.allow = "camera; microphone";
+    iframe.allow = "camera; microphone; screen-wake-lock";
     iframe.title = "See in your room — powered by Furora";
 
     overlay.appendChild(iframe);

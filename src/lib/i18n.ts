@@ -46,6 +46,8 @@ const en = {
   preparingProduct:   "Getting this product ready…",
   preparingHint:      "You're the first to try it here, so this takes about 10 seconds.",
   productUnavailable: "This product isn't available for room photos yet.",
+  connectionLost:     "The connection was interrupted. Your photo is still here — please try again.",
+  newPhoto:           "Take a new photo",
   // Result
   resultLabel:        "Result",
   inYourRoom:         "in your room",           // used as `${productName} ${inYourRoom}`
@@ -100,6 +102,8 @@ const pl: Record<Keys, string> = {
   preparingProduct:   "Przygotowuję ten produkt…",
   preparingHint:      "Nikt go tu jeszcze nie przymierzał, więc potrwa to około 10 sekund.",
   productUnavailable: "Tego produktu nie można jeszcze zobaczyć w pokoju.",
+  connectionLost:     "Połączenie zostało przerwane. Twoje zdjęcie nadal tu jest — spróbuj ponownie.",
+  newPhoto:           "Zrób nowe zdjęcie",
   resultLabel:        "Wynik",
   inYourRoom:         "w Twoim pokoju",
   heresRoom:          "Oto Twój pokój ✨",

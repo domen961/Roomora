@@ -4,6 +4,7 @@ import { MAX_PHOTOS, withoutCopies } from "./productPhotos";
 import { computePlacement, drawPlacementGuide, type PlacementSpot, type Seam, type TableDetails } from "./placementGuide";
 import { computeSofaPlacement, drawSofaGuide, type SofaShape, type SofaSpot } from "./sofaGuide";
 import { keepRoom, type ProductInPlace } from "./keepRoom";
+import { fetchPicture, patientFetch } from "./patientFetch";
 
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -52,7 +53,7 @@ async function toDataUrl(src: string): Promise<string> {
   }
 
   // 2. Proxy fallback for CORS-blocked URLs (e.g. retailer product pages)
-  const res = await fetch(`/api/scrape?url=${encodeURIComponent(src)}&type=image`);
+  const res = await patientFetch(`/api/scrape?url=${encodeURIComponent(src)}&type=image`);
   if (!res.ok) throw new Error(`Failed to fetch image (${res.status}): ${src}`);
   const { data, mimeType } = await res.json();
   if (!data) throw new Error(`Empty image data from proxy: ${src}`);
@@ -235,11 +236,7 @@ async function callOpenAIImage(
   promptText: string, images: string[], size: string, quality: ImageQuality,
   extra: { model?: string; markup?: string } = {},
 ): Promise<string> {
-  const res = await fetch("/api/openai-image", {
-    method:  "POST",
-    headers: { "Content-Type": "application/json" },
-    body:    JSON.stringify({ prompt: promptText, images, size, quality, ...extra }),
-  });
+  const res = await fetchPicture("/api/openai-image", { prompt: promptText, images, size, quality, ...extra });
   if (!res.ok) {
     const t = await res.text().catch(() => "");
     throw new Error(`OpenAI image failed (${res.status}): ${t.slice(0, 200)}`);
@@ -293,7 +290,7 @@ async function findSpot(roomResized: string, kind: GuidedKind): Promise<Placemen
   if (known) return known;
   const room = await loadImage(roomResized);
   const sent = await loadImage(await resizeImage(roomResized, 1536, 1536, 0.9));
-  const res = await fetch("/api/claude-place", {
+  const res = await patientFetch("/api/claude-place", {
     method:  "POST",
     headers: { "Content-Type": "application/json" },
     body:    JSON.stringify({ imageDataUrl: sent.src, width: sent.width, height: sent.height, kind }),
@@ -334,7 +331,7 @@ async function closedPhotosOnly(photos: string[]): Promise<ClosedPhotos> {
   let known = knownClosed.get(cacheKey);
   if (!known) {
     try {
-      const res = await fetch("/api/claude-place", {
+      const res = await patientFetch("/api/claude-place", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify({ photos }),
@@ -405,7 +402,7 @@ const remember = <T,>(known: Map<string, T>, key: string, value: T, most: number
 };
 
 async function askPlace<T>(body: object): Promise<T | null> {
-  const res = await fetch("/api/claude-place", {
+  const res = await patientFetch("/api/claude-place", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   return res.ok ? (await res.json()) as T | null : null;
@@ -513,7 +510,7 @@ export interface RoomMeasurement {
 /** Calls /api/claude-measure to estimate room dimensions from a photo. */
 async function measureRoom(roomDataUrl: string): Promise<RoomMeasurement | null> {
   try {
-    const res = await fetch("/api/claude-measure", {
+    const res = await patientFetch("/api/claude-measure", {
       method:  "POST",
       headers: { "Content-Type": "application/json" },
       body:    JSON.stringify({ imageDataUrl: roomDataUrl }),

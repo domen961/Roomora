@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Download, RefreshCw, RotateCcw, Share2, Sparkles, Grid3x3, Wand2, SlidersHorizontal, Loader2 } from "lucide-react";
 import Logo from "@/components/Logo";
 import { Button } from "@/components/ui/button";
+import { useKeepAwake } from "@/lib/keepAwake";
 import { t } from "@/lib/i18n";
 import { refinePlacement, type RefineMode } from "@/lib/gemini";
 import { consumeGenPoint } from "@/lib/quota";
@@ -29,6 +30,7 @@ export default function ResultStep({ result, productName, category, merchantId, 
   // "Fix"/"HD" passes — refine or upgrade the current result in place (repeatable).
   const [fixed, setFixed] = useState<string | null>(null);
   const [fixing, setFixing] = useState(false);
+  useKeepAwake(fixing);
   const [busyLabel, setBusyLabel] = useState("");
   const [isHd, setIsHd] = useState(false);
   const [quotaMsg, setQuotaMsg] = useState("");

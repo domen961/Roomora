@@ -7,6 +7,7 @@ import { placeInRoom } from "@/lib/gemini";
 import { openCamera, takePhoto } from "@/lib/camera";
 import { consumeGenPoint } from "@/lib/quota";
 import { supabase } from "@/lib/supabase";
+import { useKeepAwake } from "@/lib/keepAwake";
 import { t } from "@/lib/i18n";
 import Logo from "@/components/Logo";
 
@@ -36,6 +37,11 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
   const [phase, setPhase] = useState<Phase>("idle");
   const [cameraReady, setCameraReady] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [cameraKey, setCameraKey] = useState(0);         // counts restarts of the camera
+  // After a failure: the photo to try again without paying twice
+  const [again, setAgain] = useState<{ photo: string; token?: string } | null>(null);
+  const owedRef = useRef(false);                         // a picture was allowed or paid for but never arrived
+  useKeepAwake(phase === "processing");
 
   // QR / phone capture state (desktop only)
   const token = useMemo(() => crypto.randomUUID(), []);
@@ -94,7 +100,7 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
   // Start camera on mobile
   useEffect(() => {
     if (!isMobile) return;
-    if (autoProcessPhoto) return;   // regenerate: re-running an existing photo — no camera needed
+    if (autoProcessPhoto && !cameraKey) return;   // regenerate: re-running an existing photo — no camera needed
     let cancelled = false;
     (async () => {
       try {
@@ -114,8 +120,9 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
     return () => {
       cancelled = true;
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      setCameraReady(false);
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cameraKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-process on mount when regenerating (autoProcessPhoto set by parent)
   useEffect(() => {
@@ -125,11 +132,13 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
   const processRoomPhoto = useCallback(
     async (roomPhoto: string, captureToken?: string) => {
       onPhotoReady?.(roomPhoto);   // notify parent so it can store photo for regenerate
+      setAgain(null);
       setPhase("processing");
       try {
         // Check Gen Point quota before calling Gemini (fails open on server errors).
         // The first regeneration of a room photo is free — skipQuota is set by the parent.
-        if (!skipQuota) {
+        // A picture that never arrived is tried again without paying twice.
+        if (!skipQuota && !owedRef.current) {
           const quota = await consumeGenPoint(merchantId);
           if (!quota.ok) {
             setErrorMsg(t("quotaExhausted"));
@@ -138,12 +147,14 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
           }
         }
 
+        owedRef.current = true;
         const activeImages = productImagesOverride ?? product.images;
         const result = await placeInRoom(
           activeImages, roomPhoto, product.name, product.description,
           { length_cm: product.length_cm ?? undefined, width_cm: product.width_cm ?? undefined, height_cm: product.height_cm ?? undefined },
           product.category,
         );
+        owedRef.current = false;
 
         // Save compressed result back to room_captures so phone can display it
         if (captureToken) {
@@ -163,6 +174,7 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
 
         onResult(result);
       } catch (err) {
+        if (owedRef.current) setAgain({ photo: roomPhoto, token: captureToken });
         setErrorMsg(err instanceof Error ? err.message : String(err));
         setPhase("error");
       }
@@ -211,9 +223,15 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
       <div className="min-h-screen flex flex-col items-center justify-center gap-5 px-6 text-center">
         <p className="font-serif text-xl text-primary">{t("somethingWrong")}</p>
         <p className="text-sm text-destructive max-w-xs">{errorMsg}</p>
-        <div className="flex gap-3">
-          <Button variant="outline" onClick={() => { setPhase("idle"); setErrorMsg(""); }}>
-            {t("tryAgain")}
+        <div className="flex flex-wrap justify-center gap-3">
+          {/* Paid for already: the same photo goes again. */}
+          {again && (
+            <Button onClick={() => { setErrorMsg(""); processRoomPhoto(again.photo, again.token); }}>
+              {t("tryAgain")}
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => { setPhase("idle"); setErrorMsg(""); setCameraKey((k) => k + 1); }}>
+            {again ? t("newPhoto") : t("tryAgain")}
           </Button>
           <Button variant="ghost" onClick={onBack}>
             <ArrowLeft className="h-4 w-4 mr-1" />{t("back")}

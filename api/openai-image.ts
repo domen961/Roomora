@@ -1,8 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { claim, clearOld, collect, forget, holdResult, isJob } from "./_held.js";
+
 // Server proxy to OpenAI's image-edit endpoint. Takes the room photo + product
 // reference images (as data URLs) plus a prompt, forwards them as multipart to OpenAI, and
 // returns the edited image as a data URL. Keeps OPENAI_API_KEY server-side (never in the client).
+//
+// With a `job` ID the answer is also held for a few minutes, for a phone that lost its connection:
+//   { job, action: "collect" } → the held answer (X-Picture: held), 202 still working, 404 unknown
+//   { job, action: "forget" }  → deletes it
+// GET (a daily task, see vercel.json) deletes everything that was never collected.
 
 export const config = {
   api: { bodyParser: { sizeLimit: "20mb" }, responseLimit: false },
@@ -21,8 +28,26 @@ function dataUrlToBlob(dataUrl: string): { blob: Blob; ext: string } | null {
 }
 
 export default async function handler(req: any, res: any) {
+  if (req.method === "GET") { await clearOld(); return res.status(204).end(); }
   if (req.method !== "POST") return res.status(405).end();
   { const _o=String(req.headers.origin||req.headers.referer||""); let _h=""; try{_h=new URL(_o).host.toLowerCase();}catch{} if(!_h||_h!==String(req.headers.host||"").toLowerCase()){res.status(403).json({error:"forbidden"});return;} }
+
+  const { action } = req.body ?? {};
+  const job = isJob(req.body?.job) ? req.body.job : null;
+  if (action) {
+    if (!job) return res.status(400).json({ error: "Missing job" });
+    if (action === "forget") { await forget(job); return res.status(204).end(); }
+    try {
+      const held = await collect(job);
+      if (held === "working") return res.status(202).json({ state: "working" });
+      if (!held) return res.status(404).json({ state: "unknown" });
+      res.setHeader("X-Picture", "held");
+      return res.status(held.status).json(held.body);
+    } catch (err) {
+      console.error("held picture, collect:", err);
+      return res.status(503).json({ error: "storage unavailable" });
+    }
+  }
 
   const key = process.env.OPENAI_API_KEY?.trim();
   if (!key) return res.status(500).json({ error: "OPENAI_API_KEY not set" });
@@ -33,6 +58,26 @@ export default async function handler(req: any, res: any) {
   if (!prompt || !Array.isArray(images) || images.length === 0)
     return res.status(400).json({ error: "Missing prompt or images" });
   const q = ["low", "medium", "high"].includes(String(quality)) ? String(quality) : "medium";
+
+  if (job && !(await claim(job))) {
+    // The same request again: wait for the first one's picture.
+    for (let i = 0; i < 20; i++) {
+      const held = await collect(job).catch(() => null);
+      if (held && held !== "working") return res.status(held.status).json(held.body);
+      await new Promise((done) => setTimeout(done, 2_000));
+    }
+    return res.status(202).json({ state: "working" });
+  }
+  const cleared = job ? clearOld() : null;
+
+  // Hold the answer first (never waiting long for it), then send it.
+  const answer = async (status: number, body: object) => {
+    if (job) {
+      const held = holdResult(job, { status, body });
+      await Promise.race([Promise.all([held, cleared]), new Promise((done) => setTimeout(done, 4_000))]);
+    }
+    return res.status(status).json(body);
+  };
 
   try {
     const form = new FormData();
@@ -63,15 +108,15 @@ export default async function handler(req: any, res: any) {
     if (!r.ok) {
       const errText = await r.text();
       console.error("openai-image error:", r.status, errText.slice(0, 600));
-      return res.status(502).json({ error: "openai image failed", status: r.status, detail: errText.slice(0, 400) });
+      return answer(502, { error: "openai image failed", status: r.status, detail: errText.slice(0, 400) });
     }
     const data = await r.json() as any;
     const b64 = data?.data?.[0]?.b64_json;
-    if (!b64) return res.status(502).json({ error: "no image returned" });
+    if (!b64) return answer(502, { error: "no image returned" });
     if (data?.usage) console.log("openai-image usage:", JSON.stringify(data.usage));
-    return res.json({ image: `data:image/${large ? "jpeg" : "png"};base64,${b64}`, usage: data?.usage ?? null });
+    return answer(200, { image: `data:image/${large ? "jpeg" : "png"};base64,${b64}`, usage: data?.usage ?? null });
   } catch (err) {
     console.error("openai-image exception:", err);
-    return res.status(500).json({ error: "openai image exception", detail: err instanceof Error ? err.message : String(err) });
+    return answer(500, { error: "openai image exception", detail: err instanceof Error ? err.message : String(err) });
   }
 }

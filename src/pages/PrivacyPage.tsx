@@ -10,7 +10,7 @@ const COMPANY  = "DOMINIK MASOŃ 3D.Art";
 const ADDRESS  = "Ligonia 13, 42-283 Boronów, Poland";
 const EMAIL    = "dominik.mason96@gmail.com";   // TODO: swap to a business email before public launch
 const COUNTRY  = "Poland";
-const UPDATED  = "1 July 2026";
+const UPDATED  = "26 December 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -66,6 +66,12 @@ export default function PrivacyPage() {
             <strong className="text-foreground"> Anthropic (Claude)</strong> for measurement/quality checks — and returned as an edited image.
           </p>
           <p>
+            So that a preview isn't lost when a phone locks or loses its connection, the finished picture is
+            briefly held in private storage that only our server can open. It is
+            <strong className="text-foreground"> normally deleted as soon as it has arrived</strong>, and pictures that are never
+            collected are deleted automatically, at the latest within about a day.
+          </p>
+          <p>
             Room photos captured through the phone hand-off flow are stored only transiently and are
             <strong className="text-foreground"> automatically deleted within about 15 minutes</strong>. We do not use room photos to train
             our own models, and we do not sell them. Merchants and shoppers should not include people, faces, or
@@ -86,7 +92,7 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="6. Retention">
-          <p>We keep merchant account and catalog data for as long as the account is active. Customer room photos in the hand-off flow are deleted automatically (see §4). When a merchant deletes their account, we delete their account, catalog, and associated files.</p>
+          <p>We keep merchant account and catalog data for as long as the account is active. Customer room photos in the hand-off flow and finished previews held for collection are deleted automatically (see §4). When a merchant deletes their account, we delete their account, catalog, and associated files.</p>
         </Section>
 
         <Section title="7. Your rights">
