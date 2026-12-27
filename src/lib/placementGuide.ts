@@ -21,6 +21,8 @@ export interface PlacementSpot {
   edge_from?: "table_feet" | "table_top" | "room";
   old_top?: Point[];
   old_top_height_cm?: number;
+  /** Tables only: outline of the floor where nothing stands in the way. */
+  free_floor?: Point[];
 }
 
 /** A joint line in a table's top: from one long side to the other ("across") or from end to end. */
@@ -35,8 +37,9 @@ export interface Size { lengthCm: number; widthCm: number; heightCm: number }
  * Corners in photo pixels, in the same order for both: around the tabletop / the floor.
  * `front`: which way a chair faces. `length`: which way a table's long side runs.
  * `seams`: joint lines in a table's top. `base`: floor area of its central column.
+ * `tight`: at its real size the table doesn't fit in the free space; this is where it overlaps least.
  */
-export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point]; length?: [Point, Point]; seams?: Array<[Point, Point]>; base?: Point[] }
+export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point]; length?: [Point, Point]; seams?: Array<[Point, Point]>; base?: Point[]; tight?: boolean }
 
 /** How far a chair is turned away from the camera: front, one side and depth are all visible. */
 const CHAIR_TURN_DEG = 35;
@@ -150,6 +153,21 @@ function fitToTop(camera: Camera, short: number, high: number): Camera {
   return { ...camera, heightCm: Math.min(200, high + (camera.heightCm - high) * scale) };
 }
 
+const inPolygon = (p: Point, polygon: Point[]) => {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i], b = polygon[j];
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+};
+
+// Share of the table that may stick out of the free floor: outlines are read a few cm off, and
+// many tables have rounded corners. More for a replaced table, which stood among its chairs before.
+const OVERLAP = { added: 0.08, replaced: 0.2 };
+// How far a replacing table may move from where the old one stood, in cm.
+const NUDGE_CM = 80;
+
 /**
  * Returns the outline in the photo, or null when the measurements don't make sense. A table runs
  * parallel to the measured edge; a chair is turned a little away from the camera, towards the
@@ -197,8 +215,9 @@ export function computePlacement(
   const inside = (p: Point) => p.x >= 0 && p.x <= imageW && p.y >= 0 && p.y <= imageH;
   const boxAt = (at: Point): PlacementBox | null => {
     const c = cam.toFloor(at);
-    if (!c) return null;
-    const { x: ux, y: uy } = along(c);
+    return c && boxOn(c, along(c));
+  };
+  const boxOn = (c: Point, { x: ux, y: uy }: Point): PlacementBox | null => {
     const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
       const l = (i * size.lengthCm) / 2, w = (j * size.widthCm) / 2;
       return { x: c.x + ux * l - uy * w, y: c.y + uy * l + ux * w };
@@ -242,6 +261,9 @@ export function computePlacement(
     return box;
   };
 
+  const free = kind === "table" ? fitInFreeFloor() : null;
+  if (free) return free;
+
   // Use the measured spot. If the table would be cut off there, slide it towards the middle, and
   // accept one corner outside the photo only when nothing better exists.
   const middle = { x: imageW / 2, y: Math.min(spot.y, imageH * 0.7) };
@@ -253,6 +275,61 @@ export function computePlacement(
     }
   }
   return null;
+
+  /**
+   * Finds where the table fits between the furniture that stays: as close as possible to the measured
+   * spot, and a quarter turn round when that is the only way. Null when the free floor is unknown.
+   */
+  function fitInFreeFloor(): PlacementBox | null {
+    const outline = (m.free_floor ?? []).filter(isPoint), area = outline.map(cam.toFloor), start = cam.toFloor(spot);
+    if (area.length < 4 || !area.every(isPointOrNull) || !start) return null;
+    const replaces = (m.old_top?.length ?? 0) >= 3;
+    const way = along(start), turned = { x: -way.y, y: way.x };
+
+    /** Share of the table, made `extra` cm larger all round, that would stand on or over something. */
+    const blocked = (c: Point, d: Point, extra: number) => {
+      const l = size.lengthCm / 2 + extra, w = size.widthCm / 2 + extra;
+      let hit = 0, all = 0;
+      for (let i = -4; i <= 4; i++) for (let j = -3; j <= 3; j++) {
+        const a = (i / 4) * l, b = (j / 3) * w, p = { x: c.x + d.x * a - d.y * b, y: c.y + d.y * a + d.x * b };
+        const seen = cam.toPhoto(p, 0);
+        all++;
+        // Nobody knows what stands outside the photo.
+        if (seen && inside(seen) && !inPolygon(p, area)) hit++;
+      }
+      return hit / all;
+    };
+    const within = (box: PlacementBox | null, corners: number): box is PlacementBox => !!box && box.top.filter(inside).length >= corners;
+    const most = replaces ? OVERLAP.replaced : OVERLAP.added;
+
+    // The place of the old table is the best one, as long as the new one fits there.
+    const first = boxOn(start, way);
+    if (within(first, 4) && blocked(start, way, 0) <= (replaces ? most : 0)) return first;
+
+    const xs = area.map((p) => p.x), ys = area.map((p) => p.y), step = 12;
+    let best: { box: PlacementBox; over: number } | null = null, bestCost = Infinity;
+    for (const d of replaces ? [way] : [way, turned]) {
+      for (let x = Math.max(Math.min(...xs), start.x - 400); x <= Math.min(Math.max(...xs), start.x + 400); x += step) {
+        for (let y = Math.max(Math.min(...ys), start.y - 400); y <= Math.min(Math.max(...ys), start.y + 400); y += step) {
+          const c = { x, y }, away = Math.hypot(x - start.x, y - start.y);
+          if (replaces && away > NUDGE_CM) continue;
+          const over = blocked(c, d, 0);
+          // Not overlapping matters most, then some room to walk around it, then staying near the spot.
+          const cost = Math.max(0, over - 0.02) * 2000 + away * 0.4 + (d === way ? 0 : 40);
+          if (cost >= bestCost) continue;
+          const total = cost + blocked(c, d, 25) * 120;
+          if (total >= bestCost) continue;
+          const box = boxOn(c, d);
+          if (!within(box, 4)) continue;
+          best = { box, over };
+          bestCost = total;
+        }
+      }
+    }
+    if (best) return { ...best.box, tight: best.over > most };
+    // Nowhere completely in the photo: as before, but that is no proof that it doesn't fit.
+    return null;
+  }
 }
 
 const isPointOrNull = (p: Point | null): p is Point => p !== null;

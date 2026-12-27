@@ -5,7 +5,7 @@ export const config = {
 };
 
 /**
- * POST { merchantId: string }
+ * POST { merchantId: string, check?: boolean }   // check: only look, deduct nothing
  * → { ok: boolean, balance: number, tier: string, error?: string }
  *
  * Atomically checks and deducts 1 Gen Point from the merchant's balance.
@@ -19,7 +19,7 @@ export default async function handler(req: any, res: any) {
   if (req.method !== "POST") return res.status(405).end();
   { const _o=String(req.headers.origin||req.headers.referer||""); let _h=""; try{_h=new URL(_o).host.toLowerCase();}catch{} if(!_h||_h!==String(req.headers.host||"").toLowerCase()){res.status(403).json({error:"forbidden"});return;} }
 
-  const { merchantId } = req.body as { merchantId?: string };
+  const { merchantId, check } = req.body as { merchantId?: string; check?: boolean };
   if (!merchantId) return res.json({ ok: true, balance: -1, tier: "unknown" }); // no ID = demo mode
 
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -60,6 +60,8 @@ export default async function handler(req: any, res: any) {
     if (balance <= 0) {
       return res.json({ ok: false, balance: 0, tier, error: "Quota exhausted" });
     }
+
+    if (check) return res.json({ ok: true, balance, tier });
 
     // 3. Deduct 1 point
     const updateRes = await fetch(

@@ -51,8 +51,9 @@ const tableSchema = {
     edge_from: { type: "string", enum: ["table_feet", "table_top", "room"] },
     old_top: { type: "array", items: point },
     old_top_height_cm: { type: "number" },
+    free_floor: { type: "array", items: point },
   },
-  required: [...schema.required, "edge_from", "old_top", "old_top_height_cm"],
+  required: [...schema.required, "edge_from", "old_top", "old_top_height_cm", "free_floor"],
 };
 
 const closedSchema = {
@@ -266,7 +267,8 @@ export default async function handler(req: any, res: any) {
 - edge_start, edge_end: two points ON THE FLOOR, as far apart as you can see clearly, along one straight line that ${item === "chair" ? "shows how the room is oriented. Use the line" : "the table's LONG side should run parallel to. If there is an existing table, that is ITS long side: use the feet along that side if you can see where they touch the floor. If its feet are hidden, for example by a tablecloth or chairs, use a line on the floor parallel to the long side of its top. Judge that by its real shape, not by how it looks in the photo: a side running away from the camera looks much shorter than it is, and more chairs stand along the long sides than at the ends. Only if there is no table use the line"} where the front of the sofa section, or the wall, that most directly faces the camera meets the floor.${item === "table" ? `
 - edge_from: "table_feet" if edge_start and edge_end are feet of the existing table that you can see, "table_top" if you worked them out from its top, "room" if you used the sofa or a wall.
 - old_top: 10 to 16 points around the outer edge of the existing table's TOP, in order, evenly spread. Under a tablecloth follow the fold where the cloth bends down, not its lower hem. Where objects or people cover the edge, continue its line behind them. An empty list if there is no table or part of its top is outside the photo.
-- old_top_height_cm: how high that top is above the floor, about 75 for a dining table and 45 for a coffee table; 0 without a table.` : ""}
+- old_top_height_cm: how high that top is above the floor, about 75 for a dining table and 45 for a coffee table; 0 without a table.
+- free_floor: 8 to 20 points ON THE FLOOR, in order, around the whole connected area of floor on which the new table could stand without touching or covering anything that stays. Think of a floor plan seen from above: everything that stays blocks the floor it stands on AND the floor below any part that sticks out, such as the top of another table, a seat or an armrest. So beside a table that stays, the line runs on the floor vertically below the edge of its top, not along its legs. Follow the feet and lower edges of furniture, walls and shelves. Something nearer to the camera that hides part of the floor blocks only the floor it really stands on: continue the line behind it. Where the open floor runs out of the photo, follow the edge of the photo. Rugs, toys, shoes and other small loose things do not block the floor. A fully visible table that the new one replaces does not block it either, nor do the chairs around that table. Draw the area as it really is, even if it is too small for a table; an empty list if there is no open floor.` : ""}
 - refs: 2 to 5 upright objects whose real height you know well and whose bottom touches the floor in clear view. For each: height_cm, base = the point where one vertical edge meets the floor, top = the top of that SAME vertical edge, directly above base in reality. Good choices: door frame about 205, table leg to table top about 75 (coffee table about 45), sofa armrest about 60, kitchen counter about 90, floor-standing speaker about 100. Pick objects at different distances from the camera. Leave out anything whose base is hidden or whose height you would be guessing.`;
 
   return res.json(await ask(key, "claude-place", "medium", item === "table" ? tableSchema : schema, [imageBlock(match), { type: "text", text: prompt }]));

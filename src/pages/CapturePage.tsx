@@ -5,7 +5,8 @@ import { supabase } from "@/lib/supabase";
 import { getProduct, getVariants, type ProductVariant } from "@/lib/db";
 import { placeInRoom } from "@/lib/gemini";
 import { openCamera, ROOM_PHOTO_SIZE, takePhoto } from "@/lib/camera";
-import { consumeGenPoint } from "@/lib/quota";
+import { PhotoProblem } from "@/lib/photoProblem";
+import { consumeGenPoint, hasGenPoint } from "@/lib/quota";
 import { saveImage, shareImage } from "@/lib/saveImage";
 import { useKeepAwake } from "@/lib/keepAwake";
 import { t } from "@/lib/i18n";
@@ -61,6 +62,7 @@ export default function CapturePage() {
   const regenCountRef = useRef(0);   // regenerations of the current photo (1st is free)
   const owedRef       = useRef(false);   // a picture was allowed or paid for but never arrived
   const [sameAgain, setSameAgain] = useState(false);   // the error screen offers the same photo again
+  const [problem, setProblem] = useState<PhotoProblem | null>(null);   // the photo can't be used, or the table seems too big
   useKeepAwake(phase === "generating");
 
   // ── Camera startup ────────────────────────────────────────────────────────
@@ -91,11 +93,12 @@ export default function CapturePage() {
   }, [cameraKey, cameraFailed]);
 
   // ── Process a photo (direct mode: call Gemini right here on the phone) ─────
-  const processPhoto = async (photo: string, kind: "new" | "regen" | "again" = "new") => {
+  const processPhoto = async (photo: string, kind: "new" | "regen" | "again" = "new", allowTight = false) => {
     if (!token) return;
     setLastPhoto(photo);   // store for regenerate
     setPhase("generating");
     setSameAgain(false);
+    setProblem(null);
 
     // First regeneration of a photo is free; the initial generation and any later
     // regenerations consume a Gen Point. A new photo resets the free-regen allowance.
@@ -111,16 +114,14 @@ export default function CapturePage() {
     try {
       if (isDirectMode && product) {
         // ── DIRECT MODE: phone runs Gemini itself ────────────────────────────
-        // Check Gen Point quota before calling Gemini
-        if (charge) {
-          const quota = await consumeGenPoint(merchantId);
-          if (!quota.ok) {
-            setPhase("error");
-            setError(t("storeQuotaExhausted"));
-            return;
-          }
-        }
-        owedRef.current = true;
+        // Look for a Gen Point first, but only take it once the photo turns out to be usable
+        const outOfPoints = () => { setPhase("error"); setError(t("storeQuotaExhausted")); };
+        if (charge && !(await hasGenPoint(merchantId)).ok) return outOfPoints();
+        let refused = false;
+        const beforePicture = async () => {
+          if (charge && !(await consumeGenPoint(merchantId)).ok) { refused = true; throw new Error(t("storeQuotaExhausted")); }
+          owedRef.current = true;
+        };
 
         // Use the selected variant's images, or the base product images if index 0
         const activeImages = variantIndex === 0
@@ -138,7 +139,9 @@ export default function CapturePage() {
             height_cm: product.height_cm ?? undefined,
           },
           product.category,
-        );
+          { allowTight, beforePicture },
+        ).catch((err) => { if (refused) return null; throw err; });
+        if (!result) return outOfPoints();
         owedRef.current = false;
         setResultImage(result);
         setPhase("result");
@@ -163,7 +166,8 @@ export default function CapturePage() {
         // result will arrive via the Realtime subscription below
       }
     } catch (err) {
-      setSameAgain(owedRef.current);
+      if (err instanceof PhotoProblem) setProblem(err);
+      setSameAgain(!(err instanceof PhotoProblem) || err.kind === "too_big");
       setError(err instanceof Error ? err.message : "Failed to generate");
       setPhase("error");
     }
@@ -303,20 +307,23 @@ export default function CapturePage() {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-6 px-6 text-center">
         <Logo />
-        <AlertCircle className="h-12 w-12 text-destructive" />
-        <p className="text-sm text-destructive max-w-xs">{error}</p>
-        {/* Paid for already: the same photo goes again. */}
+        {problem ? <Camera className="h-12 w-12 text-primary" /> : <AlertCircle className="h-12 w-12 text-destructive" />}
+        {problem && <p className="font-serif text-xl text-primary -mb-3">{problem.title}</p>}
+        <p className={problem ? "text-sm text-muted-foreground max-w-xs" : "text-sm text-destructive max-w-xs"}>{error}</p>
+        {/* The same photo goes again; when it was paid for already, it costs nothing more. */}
         {sameAgain && (
-          <button onClick={() => { setError(""); processPhoto(lastPhoto, "again"); }}
+          <button onClick={() => { setError(""); processPhoto(lastPhoto, "again", !!problem); }}
             className="rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-black active:scale-95 transition-transform">
-            {t("tryAgain")}
+            {problem ? t("showAnyway") : t("tryAgain")}
           </button>
         )}
         <button
-          onClick={() => { setPhase("idle"); setError(""); setCameraKey((k) => k + 1); }}
-          className="text-xs text-muted-foreground hover:text-foreground underline"
+          onClick={() => { setPhase("idle"); setError(""); setProblem(null); setCameraKey((k) => k + 1); }}
+          className={problem && !sameAgain
+            ? "rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-black active:scale-95 transition-transform"
+            : "text-xs text-muted-foreground hover:text-foreground underline"}
         >
-          {sameAgain ? t("newPhoto") : t("tryAgain")}
+          {sameAgain || problem ? t("newPhoto") : t("tryAgain")}
         </button>
       </div>
     );

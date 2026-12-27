@@ -4,6 +4,7 @@ import { MAX_PHOTOS, withoutCopies } from "./productPhotos";
 import { computePlacement, drawPlacementGuide, type PlacementSpot, type Seam, type TableDetails } from "./placementGuide";
 import { computeSofaPlacement, drawSofaGuide, type SofaShape, type SofaSpot } from "./sofaGuide";
 import { keepRoom, type ProductInPlace } from "./keepRoom";
+import { PhotoProblem } from "./photoProblem";
 import { fetchPicture, patientFetch } from "./patientFetch";
 
 
@@ -305,6 +306,7 @@ async function findSpot(roomResized: string, kind: GuidedKind): Promise<Placemen
     spot: up(found.spot), edge_start: up(found.edge_start), edge_end: up(found.edge_end),
     refs: found.refs.map((r) => ({ ...r, base: up(r.base), top: up(r.top) })),
     edge_from: found.edge_from, old_top: found.old_top?.map(up), old_top_height_cm: found.old_top_height_cm,
+    free_floor: found.free_floor?.map(up),
   };
   if (knownSpots.size >= 3) knownSpots.delete(knownSpots.keys().next().value!);
   knownSpots.set(cacheKey, spot);
@@ -362,8 +364,8 @@ async function closedPhotosOnly(photos: string[]): Promise<ClosedPhotos> {
   return { photos: photos.filter((_, i) => keep.includes(i)), details };
 }
 
-/** The drawn box, and the part of the photo it covers. `adds`: nothing in the room is replaced. */
-interface Guide { adds: boolean; markup: string; area: Omit<ProductInPlace, "photo">; lengthArrow: boolean; seamCount: number; base: boolean }
+/** The drawn box, and the part of the photo it covers. `adds`: nothing in the room is replaced. `tight`: it doesn't fit. */
+interface Guide { adds: boolean; tight: boolean; markup: string; area: Omit<ProductInPlace, "photo">; lengthArrow: boolean; seamCount: number; base: boolean }
 
 /** Draws where the furniture goes, or returns null when the room couldn't be measured well enough. */
 async function buildGuide(
@@ -385,6 +387,7 @@ async function buildGuide(
     return {
       // The old table has no outline when there is none, or when the edge of the photo cuts it off.
       adds: kind === "table" && (spot.old_top?.length ?? 0) < 3,
+      tight: !!box.tight,
       markup: drawPlacementGuide(box, room.width, room.height),
       area: { left: l0 - dx, right: r0 + dx, top: t0 - dy, bottom: b0 + dy },
       lengthArrow: !!box.length,
@@ -497,6 +500,7 @@ export interface ProductDimensions {
 }
 
 export interface RoomMeasurement {
+  photo?:             "room" | "no_floor" | "not_a_room";
   ceiling_height_cm:  number | null;
   floor_width_cm:     number | null;
   reference_objects:  string[];
@@ -507,6 +511,17 @@ export interface RoomMeasurement {
   camera_angle:       "looking_down" | "level" | "looking_up" | null;
   camera_tilt_deg:    number | null;  // degrees camera looks down from horizontal (0=level, 90=straight down)
   visible_refs:       Array<{ name: string; height_cm: number | null; width_cm?: number | null }>;  // visible furniture with estimated height + width (width = footprint yardstick)
+}
+
+// Recent answers, so trying the same photo again can't suddenly be refused.
+const knownRooms = new Map<string, RoomMeasurement>();
+
+/** Throws when the photo shows no room to put furniture in. Without an answer the photo is let through. */
+async function measureUsableRoom(roomDataUrl: string): Promise<RoomMeasurement | null> {
+  const measured = knownRooms.get(roomDataUrl) ?? await measureRoom(roomDataUrl);
+  if (measured) remember(knownRooms, roomDataUrl, measured, 3);
+  if (measured?.photo === "not_a_room" || measured?.photo === "no_floor") throw new PhotoProblem(measured.photo);
+  return measured;
 }
 
 /** Calls /api/claude-measure to estimate room dimensions from a photo. */
@@ -813,6 +828,16 @@ export async function generateVariant(
   return results;
 }
 
+export interface PlaceOptions {
+  /** Show a table even though it doesn't seem to fit. */
+  allowTight?: boolean;
+  /** Runs once the photo has passed all checks, just before the picture is made and paid for. */
+  beforePicture?: () => Promise<void>;
+}
+
+// Photos for which the shopper chose to see the table anyway, so trying again doesn't ask again.
+const tightAccepted = new Map<string, true>();
+
 /**
  * Places a product into a room photo using two sequential Gemini calls.
  *
@@ -830,6 +855,7 @@ export async function placeInRoom(
   productDescription: string,
   dimensions?: ProductDimensions,
   category?: string | null,
+  { allowTight = false, beforePicture }: PlaceOptions = {},
 ): Promise<string> {
   const origImg = await loadImage(roomPhoto);
   const origW = origImg.width;
@@ -872,7 +898,7 @@ export async function placeInRoom(
   })();
   const products = closedProducts.then((p) => p.photos);
   const [measurement, productResized, areaGuide, sofaMarkup, closeUp] = await Promise.all([
-    measureRoom(roomResized),
+    measureUsableRoom(roomResized),
     products,
     // Tables and chairs: decide position, angle and size here instead of leaving it to the model.
     eraseLabel === "table" || isChair ? buildGuide(roomResized, isChair ? "chair" : "table", dimensions, closedProducts.then((p) => p.details).catch(() => null)) : Promise.resolve(null),
@@ -880,6 +906,12 @@ export async function placeInRoom(
     // Upholstery only: a table's grain and shape are clear enough from the photo itself.
     isSofa || isChair ? toDataUrl(productImages[0] ?? "").then((url) => materialCloseUp(url, 1024)).catch(() => null) : Promise.resolve(null),
   ]);
+
+  if (allowTight) remember(tightAccepted, roomPhoto, true, 3);
+  if (areaGuide?.tight && !tightAccepted.has(roomPhoto)) {
+    const long = Math.max(dimensions!.length_cm!, dimensions!.width_cm!), short = Math.min(dimensions!.length_cm!, dimensions!.width_cm!);
+    throw new PhotoProblem("too_big", `${long} × ${short} cm`);
+  }
 
   const markup = areaGuide?.markup ?? sofaMarkup;
   // Then every hint at removing something must go: the model took it as leave to clear away a chair
@@ -928,7 +960,7 @@ export async function placeInRoom(
     : "";
   const positionText = (guided: boolean) => isChair ? chairText(guided) : guided && isSofa ? sofaText : guided
     ? (adds(true)
-      ? `The ${productLabel} is ADDED to this room: NOTHING is removed or replaced. Any ${eraseLabel} that is already in the photo stays exactly where it is, complete with its legs and frame, everything lying on it and every chair around it, including chairs cut off by the edge of the photo. Where the outline comes close to them or crosses them, the pieces simply stand close together: the new one hides only what is directly behind it, and nothing is moved, shortened or cleared to make room. `
+      ? `The ${productLabel} is ADDED to this room: NOTHING is removed or replaced. Any ${eraseLabel} that is already in the photo stays exactly where it is, complete with its legs and frame, everything lying on it and every chair around it, including chairs cut off by the edge of the photo. Where the outline comes close to them or crosses them, the pieces simply stand close together: the new one hides only what is directly behind it, and nothing is moved, shortened or cleared to make room. Anything nearer to the camera than the ${productLabel}, such as a shelf or a plant at the edge of the photo, stays in front of it and hides part of it. `
       : `If a ${eraseLabel} already stands where the outline is, erase it completely, together with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. `) +
       `Place the ${productLabel} exactly where the outline drawn over the first image shows. The RED outline is the rectangle its top surface fills, at its real height; the BLUE outline is the area of floor directly below it. The top touches all four sides of the red outline, its long side runs along the long sides of the outline, and its base stands centered inside the blue outline. Position, angle and size are measured and final: do not move, rotate, enlarge or shrink it.${baseText}${lengthText} The coloured lines are instructions only: none of them may be visible in the finished photo.`
     : `Replace the existing ${eraseLabel} in the room with the ${productLabel}. Erase the old ${eraseLabel} completely${sectionalClause} and place the ${productLabel} in the same spot — against the same wall, centered on the footprint the old ${eraseLabel} occupied. ORIENTATION: rotate it to match the old ${eraseLabel} exactly — its back flush and parallel to the wall behind it, squared to the room so it runs parallel to that wall and perpendicular to the side walls, aligned with the floorboards and the floor/wall lines. Do NOT angle or twist it out into the room.`;
@@ -985,6 +1017,8 @@ export async function placeInRoom(
     }
     return generateImage(promptText(false), images, size, "medium", { model: PLACEMENT_MODEL });
   };
+
+  await beforePicture?.();
 
   // One retry when the furniture can't be found: nothing changed, or it is a different room.
   // Colours are matched for chairs only: a table's wood is too easily confused with the floor.
