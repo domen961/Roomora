@@ -1,33 +1,40 @@
+import { patientFetch } from "./patientFetch";
+import { NoPicture, refusalIn } from "./refusal";
+
 /**
- * Client-side helper for Gen Point quota enforcement.
- *
- * Calls the server-side /api/use-gen-point endpoint for each room placement.
- * Fails open on any network or server error so a quota infrastructure problem
- * never blocks a legitimate user from generating a result.
+ * Gen Points. The server takes them and keeps count; without a ticket from here it makes no
+ * picture. One ticket covers one room photo: the first picture, the free second try, and repeats
+ * when a picture never arrived.
  */
-export interface QuotaResult {
-  ok:      boolean;
-  balance: number;   // -1 = unlimited / unknown
-  tier:    string;
-  error?:  string;
+
+async function ask(body: object): Promise<void> {
+  const res = await patientFetch("/api/use-gen-point", {
+    method:  "POST",
+    headers: { "Content-Type": "application/json" },
+    body:    JSON.stringify(body),
+  });
+  if (!res.ok) throw await refusalIn(res) ?? new NoPicture("unavailable");
 }
 
-/** Is there a point left? Takes none, so a photo that turns out to be unusable costs the shop nothing. */
-export const hasGenPoint = (merchantId: string | undefined) => consumeGenPoint(merchantId, true);
+/** Throws when the shop has no points left. Takes none, so an unusable photo costs the shop nothing. */
+export const checkGenPoint = (merchantId: string | undefined) => ask({ merchantId, check: true });
 
-export async function consumeGenPoint(merchantId: string | undefined, check = false): Promise<QuotaResult> {
-  // No merchantId = demo / embed mode without a merchant context — allow freely
-  if (!merchantId) return { ok: true, balance: -1, tier: "demo" };
+/** Takes one point. The ticket is made here, so asking again after a lost connection is free. */
+export async function buyTicket(merchantId: string | undefined): Promise<string> {
+  const ticket = crypto.randomUUID();
+  await ask({ merchantId, ticket });
+  return ticket;
+}
 
-  try {
-    const res = await fetch("/api/use-gen-point", {
-      method:  "POST",
-      headers: { "Content-Type": "application/json" },
-      body:    JSON.stringify(check ? { merchantId, check } : { merchantId }),
-    });
-    if (!res.ok) return { ok: true, balance: -1, tier: "unknown" }; // fail open
-    return res.json() as Promise<QuotaResult>;
-  } catch {
-    return { ok: true, balance: -1, tier: "unknown" }; // fail open on network error
-  }
+// Tickets of the latest photos, for the free second try.
+const tickets = new Map<string, string>();
+export const ticketOf = (photo: string) => tickets.get(photo);
+
+/** The ticket for this photo: the one already paid for, or a new one. */
+export async function ticketFor(photo: string, merchantId: string | undefined, paid?: string | null): Promise<string> {
+  const ticket = paid ?? await buyTicket(merchantId);
+  tickets.delete(photo);
+  if (tickets.size >= 3) tickets.delete(tickets.keys().next().value!);
+  tickets.set(photo, ticket);
+  return ticket;
 }

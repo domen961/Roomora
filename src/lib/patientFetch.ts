@@ -49,19 +49,19 @@ export async function patientFetch(url: string, init: RequestInit = {}): Promise
   }
 }
 
-const post = (body: object, extra: RequestInit = {}): RequestInit => ({
-  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...extra,
+const post = (body: object, extra: RequestInit = {}, headers: Record<string, string> = {}): RequestInit => ({
+  method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), ...extra,
 });
 
 /**
  * Asks for a picture. The server finishes it even when the phone is gone and holds it for a few
  * minutes, so after an interruption it is collected instead of made (and paid for) again.
  */
-export async function fetchPicture(url: string, body: object): Promise<Response> {
+export async function fetchPicture(url: string, body: object, signIn: Record<string, string> = {}): Promise<Response> {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const job = crypto.randomUUID();
     const watch = watchReturn(), stop = new AbortController();
-    const direct = whole(url, post({ ...body, job }, { signal: stop.signal }))
+    const direct = whole(url, post({ ...body, job }, { signal: stop.signal }, signIn))
       .then((res) => res.status === 202 ? null : res, () => null);   // 202: not ready yet, collect it
     try {
       const answer = await Promise.race([direct, watch.back.then(() => sleep(3000)).then(() => null)])

@@ -1,10 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { claim, clearOld, collect, forget, holdResult, isJob } from "./_held.js";
+import { clearUsage, refusePicture, returnPicture } from "./_guard.js";
 
 // Server proxy to OpenAI's image-edit endpoint. Takes the room photo + product
 // reference images (as data URLs) plus a prompt, forwards them as multipart to OpenAI, and
 // returns the edited image as a data URL. Keeps OPENAI_API_KEY server-side (never in the client).
+//
+// Every picture needs a `ticket`, paid for with one of the shop's points (/api/use-gen-point), or
+// a signed-in shop (colour variants).
 //
 // With a `job` ID the answer is also held for a few minutes, for a phone that lost its connection:
 //   { job, action: "collect" } → the held answer (X-Picture: held), 202 still working, 404 unknown
@@ -17,6 +21,14 @@ export const config = {
 };
 
 const PLACEMENT_MODEL = "gpt-image-2.6-sunburst";
+const MAX_PIXELS = 5_100_000;   // the largest the app asks for (upholstery), with its rounding
+const MAX_IMAGES = 8;
+
+const sizeAllowed = (size: unknown) => {
+  if (size === undefined || size === "auto") return true;
+  const m = /^(\d{2,4})x(\d{2,4})$/.exec(String(size));
+  return !!m && Number(m[1]) * Number(m[2]) <= MAX_PIXELS;
+};
 
 function dataUrlToBlob(dataUrl: string): { blob: Blob; ext: string } | null {
   const m = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
@@ -28,7 +40,7 @@ function dataUrlToBlob(dataUrl: string): { blob: Blob; ext: string } | null {
 }
 
 export default async function handler(req: any, res: any) {
-  if (req.method === "GET") { await clearOld(); return res.status(204).end(); }
+  if (req.method === "GET") { await Promise.all([clearOld(), clearUsage()]); return res.status(204).end(); }
   if (req.method !== "POST") return res.status(405).end();
   { const _o=String(req.headers.origin||req.headers.referer||""); let _h=""; try{_h=new URL(_o).host.toLowerCase();}catch{} if(!_h||_h!==String(req.headers.host||"").toLowerCase()){res.status(403).json({error:"forbidden"});return;} }
 
@@ -52,12 +64,13 @@ export default async function handler(req: any, res: any) {
   const key = process.env.OPENAI_API_KEY?.trim();
   if (!key) return res.status(500).json({ error: "OPENAI_API_KEY not set" });
 
-  const { prompt, images, size, quality, model, markup } = req.body as {
-    prompt: string; images: string[]; size?: string; quality?: string; model?: string; markup?: string;
+  const { prompt, images, size, quality, model, markup, ticket } = req.body as {
+    prompt: string; images: string[]; size?: string; quality?: string; model?: string; markup?: string; ticket?: string;
   };
   if (!prompt || !Array.isArray(images) || images.length === 0)
     return res.status(400).json({ error: "Missing prompt or images" });
-  const q = ["low", "medium", "high"].includes(String(quality)) ? String(quality) : "medium";
+  if (images.length > MAX_IMAGES || !sizeAllowed(size)) return res.status(400).json({ error: "Too large" });
+  const q = quality === "low" ? "low" : "medium";   // "high" costs several times as much and isn't used
 
   if (job && !(await claim(job))) {
     // The same request again: wait for the first one's picture.
@@ -79,6 +92,10 @@ export default async function handler(req: any, res: any) {
     return res.status(status).json(body);
   };
 
+  // After the job was claimed, so the same request sent twice counts once.
+  const refusal = await refusePicture(req, ticket);
+  if (refusal) return answer(refusal.status, { error: refusal.error });
+
   try {
     const form = new FormData();
     const isPlacement = model === PLACEMENT_MODEL;
@@ -86,7 +103,7 @@ export default async function handler(req: any, res: any) {
     if (isPlacement) form.append("complexity", "low");   // OpenAI: suits focused edits, fewer unwanted changes
     form.append("prompt", prompt);
     form.append("size", size || "auto");
-    form.append("quality", q);               // low | medium | high (client-overridable; default medium)
+    form.append("quality", q);               // low | medium
     // JPEG: a PNG of 3 MB took 40 seconds to download on a slow connection, and large ones exceed
     // the 4.5 MB the server may send back.
     const [across, down] = String(size ?? "").split("x").map(Number);
@@ -109,6 +126,7 @@ export default async function handler(req: any, res: any) {
     if (!r.ok) {
       const errText = await r.text();
       console.error("openai-image error:", r.status, errText.slice(0, 600));
+      if (r.status < 500) await returnPicture(ticket);   // refused before anything was made
       return answer(502, { error: "openai image failed", status: r.status, detail: errText.slice(0, 400) });
     }
     const data = await r.json() as any;

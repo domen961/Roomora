@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { shopMayRead } from "./_guard.js";
+
 // Internal harness grader: given the BEFORE room, the AFTER result, and a product reference,
 // score the placement on erase completeness, scale accuracy and placement quality so the
 // batch harness can grade itself instead of relying on manual eyeballing.
@@ -17,6 +19,7 @@ function imgPart(dataUrl: string) {
 export default async function handler(req: any, res: any) {
   if (req.method !== "POST") return res.status(405).end();
   { const _o=String(req.headers.origin||req.headers.referer||""); let _h=""; try{_h=new URL(_o).host.toLowerCase();}catch{} if(!_h||_h!==String(req.headers.host||"").toLowerCase()){res.status(403).json({error:"forbidden"});return;} }
+  if (!(await shopMayRead(req, res))) return;
 
   const { roomDataUrl, outputDataUrl, productRefDataUrl, productName, category, dims } =
     req.body as { roomDataUrl: string; outputDataUrl: string; productRefDataUrl?: string; productName: string; category?: string | null; dims?: string };

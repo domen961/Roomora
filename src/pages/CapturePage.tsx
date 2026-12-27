@@ -6,7 +6,8 @@ import { getProduct, getVariants, type ProductVariant } from "@/lib/db";
 import { placeInRoom } from "@/lib/gemini";
 import { openCamera, ROOM_PHOTO_SIZE, takePhoto } from "@/lib/camera";
 import { PhotoProblem } from "@/lib/photoProblem";
-import { consumeGenPoint, hasGenPoint } from "@/lib/quota";
+import { checkGenPoint, ticketFor, ticketOf } from "@/lib/quota";
+import { NoPicture } from "@/lib/refusal";
 import { saveImage, shareImage } from "@/lib/saveImage";
 import { useKeepAwake } from "@/lib/keepAwake";
 import { t } from "@/lib/i18n";
@@ -60,7 +61,7 @@ export default function CapturePage() {
   const [resultImage, setResultImage] = useState<string | null>(null);
   const [lastPhoto,   setLastPhoto]   = useState<string>("");
   const regenCountRef = useRef(0);   // regenerations of the current photo (1st is free)
-  const owedRef       = useRef(false);   // a picture was allowed or paid for but never arrived
+  const owedRef       = useRef<string | null>(null);   // ticket of a picture that never arrived
   const [sameAgain, setSameAgain] = useState(false);   // the error screen offers the same photo again
   const [problem, setProblem] = useState<PhotoProblem | null>(null);   // the photo can't be used, or the table seems too big
   useKeepAwake(phase === "generating");
@@ -103,10 +104,10 @@ export default function CapturePage() {
     // First regeneration of a photo is free; the initial generation and any later
     // regenerations consume a Gen Point. A new photo resets the free-regen allowance.
     // A picture that never arrived is tried again without paying twice.
-    let charge = !owedRef.current;
+    let free = false;
     if (kind === "regen") {
       regenCountRef.current += 1;
-      if (regenCountRef.current === 1) charge = false;  // first regen free
+      if (regenCountRef.current === 1) free = true;  // first regen free
     } else if (kind === "new") {
       regenCountRef.current = 0;
     }
@@ -115,13 +116,9 @@ export default function CapturePage() {
       if (isDirectMode && product) {
         // ── DIRECT MODE: phone runs Gemini itself ────────────────────────────
         // Look for a Gen Point first, but only take it once the photo turns out to be usable
-        const outOfPoints = () => { setPhase("error"); setError(t("storeQuotaExhausted")); };
-        if (charge && !(await hasGenPoint(merchantId)).ok) return outOfPoints();
-        let refused = false;
-        const beforePicture = async () => {
-          if (charge && !(await consumeGenPoint(merchantId)).ok) { refused = true; throw new Error(t("storeQuotaExhausted")); }
-          owedRef.current = true;
-        };
+        const paid = owedRef.current ?? (free ? ticketOf(photo) : null);
+        if (!paid) await checkGenPoint(merchantId);
+        const beforePicture = async () => owedRef.current = await ticketFor(photo, merchantId, paid);
 
         // Use the selected variant's images, or the base product images if index 0
         const activeImages = variantIndex === 0
@@ -140,9 +137,8 @@ export default function CapturePage() {
           },
           product.category,
           { allowTight, beforePicture },
-        ).catch((err) => { if (refused) return null; throw err; });
-        if (!result) return outOfPoints();
-        owedRef.current = false;
+        );
+        owedRef.current = null;
         setResultImage(result);
         setPhase("result");
 
@@ -167,7 +163,8 @@ export default function CapturePage() {
       }
     } catch (err) {
       if (err instanceof PhotoProblem) setProblem(err);
-      setSameAgain(!(err instanceof PhotoProblem) || err.kind === "too_big");
+      if (err instanceof NoPicture && err.reason === "no_ticket") owedRef.current = null;
+      setSameAgain(err instanceof PhotoProblem ? err.kind === "too_big" : !(err instanceof NoPicture) || err.canRetry);
       setError(err instanceof Error ? err.message : "Failed to generate");
       setPhase("error");
     }

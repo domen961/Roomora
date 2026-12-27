@@ -3,6 +3,7 @@ import { useSearchParams, Navigate } from "react-router-dom";
 import { getProducts } from "@/lib/db";
 import type { Product } from "@/lib/products";
 import { placeInRoom } from "@/lib/gemini";
+import { authHeader } from "@/lib/session";
 
 /**
  * Internal batch test harness (/harness). Runs the real placeInRoom pipeline over a bundled
@@ -43,7 +44,7 @@ async function gradeResult(
 ): Promise<Grade | null> {
   try {
     const res = await fetch("/api/claude-grade", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json", ...await authHeader() },
       body: JSON.stringify({ roomDataUrl, outputDataUrl, productRefDataUrl, productName, category, dims }),
     });
     if (!res.ok) return null;
@@ -54,7 +55,7 @@ async function gradeResult(
 async function saveResult(path: string, dataUrl: string): Promise<string | undefined> {
   try {
     const res = await fetch("/api/harness-save", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json", ...await authHeader() },
       body: JSON.stringify({ path, dataUrl }),
     });
     if (!res.ok) return undefined;

@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { useKeepAwake } from "@/lib/keepAwake";
 import { t } from "@/lib/i18n";
 import { refinePlacement, type RefineMode } from "@/lib/gemini";
-import { consumeGenPoint } from "@/lib/quota";
+import { buyTicket } from "@/lib/quota";
+import { NoPicture } from "@/lib/refusal";
 import { saveImage, shareImage } from "@/lib/saveImage";
 
 interface Props {
@@ -43,14 +44,13 @@ export default function ResultStep({ result, productName, category, merchantId, 
     setQuotaMsg("");
     try {
       // Fix/HD are AI generations — charge a Gen Point (metered tiers) so heavy use is billed,
-      // not absorbed. Fails open on server/network error; Custom/demo don't deduct.
-      const quota = await consumeGenPoint(merchantId ?? "");
-      if (!quota.ok) { setQuotaMsg(t("quotaExhausted")); return; }
-      const out = await refinePlacement(shown, category, mode);
+      // not absorbed.
+      const out = await refinePlacement(shown, category, mode, await buyTicket(merchantId));
       setFixed(out);
       if (mode === "hd") setIsHd(true);
     } catch (err) {
       console.error("[Furora] refine failed:", err);
+      if (err instanceof NoPicture) setQuotaMsg(err.message);
     } finally {
       setFixing(false);
     }

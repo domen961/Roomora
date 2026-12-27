@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
 import { placeInRoom } from "@/lib/gemini";
 import { openCamera, takePhoto } from "@/lib/camera";
 import { PhotoProblem } from "@/lib/photoProblem";
-import { consumeGenPoint, hasGenPoint } from "@/lib/quota";
+import { checkGenPoint, ticketFor, ticketOf } from "@/lib/quota";
+import { NoPicture } from "@/lib/refusal";
 import { supabase } from "@/lib/supabase";
 import { useKeepAwake } from "@/lib/keepAwake";
 import { t } from "@/lib/i18n";
@@ -42,7 +43,7 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
   // After a failure: the photo to try again without paying twice
   const [again, setAgain] = useState<{ photo: string; token?: string } | null>(null);
   const [problem, setProblem] = useState<PhotoProblem | null>(null);   // the photo can't be used, or the table seems too big
-  const owedRef = useRef(false);                         // a picture was allowed or paid for but never arrived
+  const owedRef = useRef<string | null>(null);          // ticket of a picture that never arrived
   useKeepAwake(phase === "processing");
 
   // QR / phone capture state (desktop only)
@@ -138,18 +139,12 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
       setProblem(null);
       setPhase("processing");
       try {
-        // Check Gen Point quota before calling Gemini (fails open on server errors).
         // The first regeneration of a room photo is free — skipQuota is set by the parent.
         // A picture that never arrived is tried again without paying twice.
         // The point is only taken once the photo turns out to be usable.
-        const charge = !skipQuota && !owedRef.current;
-        const outOfPoints = () => { setErrorMsg(t("quotaExhausted")); setPhase("error"); };
-        if (charge && !(await hasGenPoint(merchantId)).ok) return outOfPoints();
-        let refused = false;
-        const beforePicture = async () => {
-          if (charge && !(await consumeGenPoint(merchantId)).ok) { refused = true; throw new Error(t("quotaExhausted")); }
-          owedRef.current = true;
-        };
+        const paid = owedRef.current ?? (skipQuota ? ticketOf(roomPhoto) : null);
+        if (!paid) await checkGenPoint(merchantId);
+        const beforePicture = async () => owedRef.current = await ticketFor(roomPhoto, merchantId, paid);
 
         const activeImages = productImagesOverride ?? product.images;
         const result = await placeInRoom(
@@ -157,9 +152,8 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
           { length_cm: product.length_cm ?? undefined, width_cm: product.width_cm ?? undefined, height_cm: product.height_cm ?? undefined },
           product.category,
           { allowTight, beforePicture },
-        ).catch((err) => { if (refused) return null; throw err; });
-        if (!result) return outOfPoints();
-        owedRef.current = false;
+        );
+        owedRef.current = null;
 
         // Save compressed result back to room_captures so phone can display it
         if (captureToken) {
@@ -180,7 +174,8 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
         onResult(result);
       } catch (err) {
         if (err instanceof PhotoProblem) setProblem(err);
-        if (!(err instanceof PhotoProblem) || err.kind === "too_big") setAgain({ photo: roomPhoto, token: captureToken });
+        if (err instanceof NoPicture && err.reason === "no_ticket") owedRef.current = null;
+        if (err instanceof PhotoProblem ? err.kind === "too_big" : !(err instanceof NoPicture) || err.canRetry) setAgain({ photo: roomPhoto, token: captureToken });
         setErrorMsg(err instanceof Error ? err.message : String(err));
         setPhase("error");
       }

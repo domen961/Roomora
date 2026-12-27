@@ -10,7 +10,7 @@ const COMPANY  = "DOMINIK MASOŃ 3D.Art";
 const ADDRESS  = "Ligonia 13, 42-283 Boronów, Poland";
 const EMAIL    = "dominik.mason96@gmail.com";   // TODO: swap to a business email before public launch
 const COUNTRY  = "Poland";
-const UPDATED  = "26 December 2026";
+const UPDATED  = "27 December 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -51,6 +51,7 @@ export default function PrivacyPage() {
             <li><strong className="text-foreground">Merchant catalog data</strong> — product names, descriptions, dimensions, and product images you upload or import.</li>
             <li><strong className="text-foreground">Customer room photos</strong> — when a shopper uses the "see in your room" feature, the photo they capture or upload is processed to generate the preview (see §4).</li>
             <li><strong className="text-foreground">Usage data</strong> — generation ("Gen Point") counts and timestamps, used for quotas and billing.</li>
+            <li><strong className="text-foreground">Abuse protection</strong> — to limit how many previews one visitor can request, we count requests per IP address. The address is stored only in scrambled form, which changes every day, and is deleted within about three days.</li>
             <li><strong className="text-foreground">Essential cookies / tokens</strong> — used only to keep merchants signed in. We do not use advertising or tracking cookies.</li>
           </ul>
         </Section>

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { saveProduct, updateProduct } from "@/lib/db";
 import type { Product, FurnitureCategory } from "@/lib/products";
 import { FURNITURE_CATEGORIES } from "@/lib/products";
-import { chooseProductPhotos, extractProductData, extractProductDataFromHtml } from "@/lib/productReader";
+import { chooseProductPhotos, extractProductData, extractProductDataFromHtml } from "@/lib/productImport";
 import { MAX_PHOTOS, withoutCopies } from "@/lib/productPhotos";
 
 interface Props {

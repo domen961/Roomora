@@ -12,6 +12,7 @@
 import { askClaudeForJson, ClaudeError } from "./_claude.js";
 import { addAutoProduct } from "./_auto-product.js";
 import { choosePhotos } from "./_photos.js";
+import { shopMayRead, visitorMayRead } from "./_guard.js";
 
 export const config = {
   api: { bodyParser: { sizeLimit: "4mb" } },
@@ -23,6 +24,9 @@ export default async function handler(req: any, res: any) {
   { const _o=String(req.headers.origin||req.headers.referer||""); let _h=""; try{_h=new URL(_o).host.toLowerCase();}catch{} if(!_h||_h!==String(req.headers.host||"").toLowerCase()){res.status(403).json({error:"forbidden"});return;} }
 
   const { prompt, auto, photos } = (req.body ?? {}) as { prompt?: string; auto?: any; photos?: any };
+
+  // Visitors may only have shop pages read; a free prompt is for signed-in shops.
+  if (!(await (auto ? visitorMayRead(req, res, "auto") : shopMayRead(req, res)))) return;
 
   if (auto) {
     try {

@@ -5,6 +5,8 @@ import { computePlacement, drawPlacementGuide, drawSolidTable, EDGE_STEP, type P
 import { computeSofaPlacement, drawSofaGuide, type SofaShape, type SofaSpot } from "./sofaGuide";
 import { keepRoom, type ProductInPlace } from "./keepRoom";
 import { PhotoProblem } from "./photoProblem";
+import { NoPicture, refusalIn } from "./refusal";
+import { authHeader } from "./session";
 import { fetchPicture, patientFetch } from "./patientFetch";
 
 
@@ -235,10 +237,14 @@ type ImageQuality = "low" | "medium" | "high";
 
 async function callOpenAIImage(
   promptText: string, images: string[], size: string, quality: ImageQuality,
-  extra: { model?: string; markup?: string } = {},
+  extra: { model?: string; markup?: string; ticket?: string } = {},
 ): Promise<string> {
-  const res = await fetchPicture("/api/openai-image", { prompt: promptText, images, size, quality, ...extra });
+  // A shopper's picture is paid for with a ticket (quota.ts); a signed-in shop needs none.
+  const signIn = extra.ticket ? {} : await authHeader();
+  const res = await fetchPicture("/api/openai-image", { prompt: promptText, images, size, quality, ...extra }, signIn);
   if (!res.ok) {
+    const refusal = await refusalIn(res);
+    if (refusal) throw refusal;
     const t = await res.text().catch(() => "");
     throw new Error(`OpenAI image failed (${res.status}): ${t.slice(0, 200)}`);
   }
@@ -253,7 +259,7 @@ async function callOpenAIImage(
  */
 async function generateImage(
   promptText: string, images: string[], size: string, quality: ImageQuality = "low",
-  extra?: { model?: string; markup?: string },
+  extra?: { model?: string; markup?: string; ticket?: string },
 ): Promise<string> {
   return callOpenAIImage(promptText, images, size, quality, extra);
 }
@@ -545,7 +551,7 @@ export type RefineMode = "straighten" | "floor" | "hd";
  *  - hd: re-render the whole thing at "medium" quality for a crisp, downloadable version.
  */
 export async function refinePlacement(
-  resultImage: string, category: string | null | undefined, mode: RefineMode,
+  resultImage: string, category: string | null | undefined, mode: RefineMode, ticket: string,
 ): Promise<string> {
   const img = await loadImage(resultImage);
   const w = img.width, h = img.height;
@@ -563,7 +569,7 @@ export async function refinePlacement(
     : `Re-render this exact photo at maximum detail, resolution and photorealism. Keep the composition, colours, every object, the ${label}, the camera angle and framing 100% identical — do NOT move, add, remove, recolour or restyle anything. Make the ${label} read as a REAL photograph, not a 3D/CGI render: bring out true material texture and micro-detail (stone veining, metal, wood grain, fabric weave), natural reflections and highlights, and match the photographic grain and lighting of the rest of the room. Output only the enhanced photo.`;
 
   const quality: ImageQuality = mode === "hd" ? "medium" : "low";
-  const raw = await generateImage(prompt, [resized], "auto", quality);
+  const raw = await generateImage(prompt, [resized], "auto", quality, { ticket });
   return cropToRatio(raw, w, h);
 }
 
@@ -606,10 +612,13 @@ async function measureRoom(roomDataUrl: string): Promise<RoomMeasurement | null>
       headers: { "Content-Type": "application/json" },
       body:    JSON.stringify({ imageDataUrl: roomDataUrl }),
     });
+    const refusal = await refusalIn(res);
+    if (refusal) throw refusal;
     if (!res.ok) return null;
     const data = await res.json();
     return data ?? null;
-  } catch {
+  } catch (err) {
+    if (err instanceof NoPicture) throw err;
     return null;
   }
 }
@@ -905,8 +914,11 @@ export async function generateVariant(
 export interface PlaceOptions {
   /** Show a table even though it doesn't seem to fit. */
   allowTight?: boolean;
-  /** Runs once the photo has passed all checks, just before the picture is made and paid for. */
-  beforePicture?: () => Promise<void>;
+  /**
+   * Runs once the photo has passed all checks, just before the picture is made. Pays for it and
+   * returns the ticket. Only a signed-in shop can do without.
+   */
+  beforePicture?: () => Promise<string>;
 }
 
 // Photos for which the shopper chose to see the table anyway, so trying again doesn't ask again.
@@ -1091,25 +1103,25 @@ export async function placeInRoom(
   // Same proportions as the photo, so nothing is reframed. cropToRatio then trims to exact.
   const size = renderSize(origW, origH, isSofa || isChair);
 
+  const ticket = await beforePicture?.();
+
   // OpenAI now and then answers "No actionable edit annotations were found" to a perfectly good
   // outline. Try once more, then place without it: a less exact picture beats an error.
   const render = async (): Promise<string> => {
     if (drawnIn) {
       const [room, plain] = await Promise.all([resizeImage(drawnIn, 1536, 1536, 0.92), resizeImage(roomResized, 1024, 1024, 0.88)]);
-      return generateImage(promptText(true), [room, plain, ...productResized], size, "medium", { model: PLACEMENT_MODEL });
+      return generateImage(promptText(true), [room, plain, ...productResized], size, "medium", { model: PLACEMENT_MODEL, ticket });
     }
     for (let attempt = 1; markup && attempt <= 2; attempt++) {
       try {
-        return await generateImage(promptText(true), images, size, "medium", { model: PLACEMENT_MODEL, markup });
+        return await generateImage(promptText(true), images, size, "medium", { model: PLACEMENT_MODEL, markup, ticket });
       } catch (err) {
         if (!/edit annotations/i.test(String(err))) throw err;
         console.warn(`[Furora] outline not recognised (attempt ${attempt})`);
       }
     }
-    return generateImage(promptText(false), images, size, "medium", { model: PLACEMENT_MODEL });
+    return generateImage(promptText(false), images, size, "medium", { model: PLACEMENT_MODEL, ticket });
   };
-
-  await beforePicture?.();
 
   // One retry when the furniture can't be found: nothing changed, or it is a different room.
   // Colours are matched for chairs only: a table's wood is too easily confused with the floor.

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Loader2, Pencil, Plus, Trash2, ImageIcon, X, Upload } from "lucide-react";
 import { generateVariant, type VariantPart } from "@/lib/gemini";
+import { authHeader } from "@/lib/session";
 import { withoutCopies } from "@/lib/productPhotos";
 import { getVariants, saveVariant, deleteVariant, renameVariant, type ProductVariant, type StoredPartConfig } from "@/lib/db";
 import type { Product } from "@/lib/products";
@@ -457,7 +458,7 @@ export default function VariantCreator({ product, merchantId }: Props) {
     try {
       const res  = await fetch("/api/extract-variants", {
         method:  "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...await authHeader() },
         body:    JSON.stringify({ url: scanUrl.trim() }),
       });
       const data = await res.json();

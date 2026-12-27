@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { visitorMayRead } from "./_guard.js";
+
 // Finds where a new table or chair should stand in a room photo, plus objects of known height that
 // placementGuide.ts uses to work out the camera. Claude is accurate with pixel positions of the
 // image it sees, not percentages, so the client sends the photo at most 1536px (never resized).
@@ -231,6 +233,7 @@ export default async function handler(req: any, res: any) {
   let from = "";
   try { from = new URL(String(req.headers.origin || req.headers.referer || "")).host.toLowerCase(); } catch { /* no valid origin */ }
   if (!from || from !== String(req.headers.host || "").toLowerCase()) return res.status(403).json({ error: "forbidden" });
+  if (!(await visitorMayRead(req, res))) return;
 
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   if (!key) return res.status(500).json({ error: "ANTHROPIC_API_KEY not set" });
