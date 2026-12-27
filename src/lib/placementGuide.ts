@@ -45,9 +45,11 @@ export interface Size { lengthCm: number; widthCm: number; heightCm: number }
  * `stripes`: lines along the length of the top, for the direction of the wood grain.
  * `tight`: at its real size the table doesn't fit in the free space; this is where it overlaps least.
  */
-export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point]; length?: [Point, Point]; seams?: Array<[Point, Point]>; base?: Point[]; shape?: Point[]; solid?: (profile: number[]) => Slice[]; stripes?: Array<[Point, Point]>; tight?: boolean }
+export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point]; length?: [Point, Point]; seams?: Array<[Point, Point]>; base?: Point[]; shape?: Point[]; solid?: (look: ProductLook) => Slice[]; stripes?: Array<[Point, Point]>; tight?: boolean }
 /** Measured in the product's main photo. */
-export interface ProductLook { colour: [number, number, number]; profile: number[] }
+export interface ProductLook { colour: [number, number, number]; profile: number[]; edge: number[] }
+/** Depth between the measurements in `edge`, as part of the table's height. */
+export const EDGE_STEP = 0.005;
 export interface Slice { edge: Point[]; light: number }
 
 /** How far a chair is turned away from the camera: front, one side and depth are all visible. */
@@ -281,19 +283,26 @@ export function computePlacement(
             const from = onTop(-size.lengthCm / 2, j), to = onTop(size.lengthCm / 2, j);
             if (from && to) box.stripes.push([from, to]);
           }
-          box.solid = (profile) => {
+          box.solid = ({ profile, edge: slope }) => {
             const slices: Slice[] = [], thick = 4;
             const slice = (shape: Point[], height: number, light: number) => {
               const edge = shape.map((p) => cam.toPhoto({ x: c.x + ux * p.x - uy * p.y, y: c.y + uy * p.x + ux * p.y }, height));
               if (edge.every(isPointOrNull)) slices.push({ edge, light });
             };
-            const top = topEdge(size, details.top ?? { oval: false, corner: 0 });
+            const shape = details.top ?? { oval: false, corner: 0 };
+            // The top, or its edge further down, where it may slope inwards.
+            const topAt = (z: number) => {
+              const depth = Math.round((size.heightCm - z) / size.heightCm / EDGE_STEP);
+              const inset = depth > 0 ? Math.min((slope[Math.min(depth, slope.length) - 1] ?? 0) * size.heightCm, 8) : 0;
+              const widthCm = size.widthCm - 2 * inset, r = Math.max(0, (size.widthCm * shape.corner) / 100 - inset);
+              return topEdge({ ...size, lengthCm: size.lengthCm - 2 * inset, widthCm }, { ...shape, corner: (r / widthCm) * 100 });
+            };
             for (let z = 0; z < size.heightCm - thick; z++) {
               const k = profile[Math.floor((z / (size.heightCm - thick)) * profile.length)] ?? 1;
               slice(topEdge({ ...size, lengthCm: l * 2 * k, widthCm: w * 2 * k }, { oval: false, corner: 30 }), z, 0.5 + (0.15 * z) / size.heightCm);
             }
-            for (let z = size.heightCm - thick; z < size.heightCm; z += 0.5) slice(top, z, 0.6);
-            slice(top, size.heightCm, 1);
+            for (let z = size.heightCm - thick; z < size.heightCm; z += 0.5) slice(topAt(z), z, 0.6);
+            slice(topAt(size.heightCm), size.heightCm, 1);
             return slices;
           };
         }
@@ -440,9 +449,10 @@ export function drawPlacementGuide(box: PlacementBox, imageW: number, imageH: nu
  * Draws a plain, solid table in its place in the room, with its joints. The image model treats
  * outlines as a hint, and made tables up to 15% too large or too small; it keeps to a solid shape.
  * `profile`: width of the base from the floor up, compared with its width on the floor.
+ * `edge`: how far the edge of the top slopes inwards, from the top down, as part of the table's height.
  */
-export function drawSolidTable(room: HTMLImageElement, box: PlacementBox, { colour, profile }: ProductLook): string | null {
-  const slices = box.solid?.(profile);
+export function drawSolidTable(room: HTMLImageElement, box: PlacementBox, look: ProductLook): string | null {
+  const { colour } = look, slices = box.solid?.(look);
   if (!slices?.length) return null;
   const canvas = document.createElement("canvas");
   canvas.width = room.width;

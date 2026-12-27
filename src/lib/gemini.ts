@@ -1,7 +1,7 @@
 // All image generation runs on OpenAI (server proxy /api/openai-image). Gemini was
 // fully removed — no client-exposed key, no Google dependency.
 import { MAX_PHOTOS, withoutCopies } from "./productPhotos";
-import { computePlacement, drawPlacementGuide, drawSolidTable, type ProductLook, type PlacementSpot, type Seam, type TableDetails } from "./placementGuide";
+import { computePlacement, drawPlacementGuide, drawSolidTable, EDGE_STEP, type ProductLook, type PlacementSpot, type Seam, type TableDetails } from "./placementGuide";
 import { computeSofaPlacement, drawSofaGuide, type SofaShape, type SofaSpot } from "./sofaGuide";
 import { keepRoom, type ProductInPlace } from "./keepRoom";
 import { PhotoProblem } from "./photoProblem";
@@ -424,7 +424,37 @@ async function tableLook(photo: string): Promise<ProductLook> {
     widths.push(last - first + 1);
   }
   const middle = (s: number[]) => s.sort((a, b) => a - b)[s.length >> 1] ?? 150;
-  return { colour: [middle(seen[0]), middle(seen[1]), middle(seen[2])], profile: baseProfile(widths, w) };
+  return { colour: [middle(seen[0]), middle(seen[1]), middle(seen[2])], profile: baseProfile(widths, w), edge: edgeSlope(img) };
+}
+
+/** Measured at the left and right end of the top, where a straight edge runs straight down in the photo. */
+function edgeSlope(img: HTMLImageElement): number[] {
+  const canvas = document.createElement("canvas");
+  const w = canvas.width = Math.min(1200, img.width), h = canvas.height = Math.max(1, Math.round((w * img.height) / img.width));
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(img, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data;
+  const rows = Array.from({ length: h }, (_, y) => {
+    let first = w, last = -1;
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (Math.min(d[i], d[i + 1], d[i + 2]) < 215) { first = Math.min(first, x); last = x; }
+    }
+    return { y, first, last };
+  });
+  const used = rows.filter((r) => r.last >= r.first);
+  // Without a plain background around the table there is nothing to measure.
+  if (used.length < 100 || used.some((r) => r.first === 0 || r.last === w - 1)) return [];
+  const ends = [(r: typeof rows[0]) => r.first, (r: typeof rows[0]) => -r.last].map((at) => {
+    const far = Math.min(...used.map(at)), tip = used.find((r) => at(r) <= far)!.y;
+    const high = used[used.length - 1].y - tip;
+    return Array.from({ length: 10 }, (_, i) => {
+      const row = rows[Math.round(tip + (i + 1) * EDGE_STEP * high)];
+      return high > 100 && row.last >= row.first ? (at(row) - far) / high : 0;
+    });
+  });
+  // The smaller of the two: on a round end the outline itself also turns inwards.
+  return ends[0].map((n, i) => Math.min(n, ends[1][i]));
 }
 
 /** `widths`: how wide the table is in each row of the photo, from the top. Empty when the base can't be told apart. */
@@ -1008,6 +1038,7 @@ export async function placeInRoom(
   // The green arrow and magenta line belong to the outline and are not in the solid drawing.
   const solidText = !drawnIn ? "" :
     `A plain, single-coloured stand-in for the ${productLabel} is already drawn into the first image, exactly where it will stand. Turn this stand-in into the real, photographed ${productLabel} from the reference photo(s). SIZE AND PLACE are measured and final: the edge of the finished top runs exactly along the edge of the drawn top all the way round, also at the end nearest to the camera, and the base stands on exactly the same area of floor. Do not move, turn, enlarge, shrink, lengthen or shorten it. The stand-in only shows size, place, angle and the outline of the top: its flat colour and missing details are not part of the design. Materials, thickness and profile of the edge, the frame under the top, and the exact slant and rounding of the base come from the reference photo(s). Nothing of the flat drawing may remain visible. ` +
+    `EDGE: the edge of the top looks the way the reference photo(s) show it, all the way round. Where they show a single edge, it stays single: no second layer below it, and no groove, gap or dark line along it. ` +
     `The SECOND image is the same room before the stand-in was drawn. Use it to see what the drawing covers. ` +
     (adds(true)
       ? `Nothing in this room is removed or replaced: every other piece of furniture stays exactly where it is with everything on it. Anything nearer to the camera than the ${productLabel}, such as a shelf or a plant at the edge of the photo, stays in front of it and hides part of it. `
