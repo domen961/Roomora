@@ -180,9 +180,10 @@ const TINTED  = 13;   // soft edge of a shadow, only next to something clearly d
 
 /**
  * Finds the area that belongs to the furniture. Both pictures must have the same size; about
- * 768 px wide is enough. Null when nothing, or nearly everything, changed.
+ * 768 px wide is enough. Null when nothing, or nearly everything, changed. `ownColour`: the
+ * furniture's colour is set separately, so inside only the brightness is matched.
  */
-export function findFurniture(original: Pixels, generated: Pixels): RoomMask | null {
+export function findFurniture(original: Pixels, generated: Pixels, ownColour = false): RoomMask | null {
   const { width: w, height: h } = original, n = w * h;
 
   // Colours first: what looks changed depends on the overall tint, and the other way round.
@@ -247,9 +248,9 @@ export function findFurniture(original: Pixels, generated: Pixels): RoomMask | n
   const wider = spread(mine, w, h, feather * 2, true);
   const alpha = blur(Float32Array.from(wider), w, h, feather);
   // Colour match again, now ignoring everything that belongs to the furniture.
-  // At the edge it follows the spots nearby, so no seam shows. Further inside only how light the
-  // picture is counts, not its tint: that would turn a warm grey sofa bluish or greenish, while the
-  // model has already given the furniture the shop's colour.
+  // At the edge it follows the spots nearby, so no seam shows. Further inside it is the average of
+  // the whole picture: a warmer picture has a warmer floor under the table too, which would stand
+  // out as a patch against the original floor.
   const same2 = Float32Array.from(diff, (d, i) => (mine[i] || d > CHANGED ? 0 : 1));
   const local = localTone(original, generated, same2), rim = blur(Float32Array.from(mine), w, h, Math.round(w * 0.012));
   const mean = [0, 0, 0];
@@ -258,7 +259,7 @@ export function findFurniture(original: Pixels, generated: Pixels): RoomMask | n
   const lighter = known ? (0.3 * mean[0] + 0.6 * mean[1] + 0.1 * mean[2]) / known : 0;
   tone = local.map((v, i) => {
     const deep = Math.min(1, Math.max(0, rim[(i / 3) | 0] * 2 - 1));   // 0 at the edge, 1 inside
-    return v * (1 - deep) + lighter * deep;
+    return v * (1 - deep) + (ownColour || !known ? lighter : mean[i % 3] / known) * deep;
   });
   return { width: w, height: h, alpha, tone };
 }
@@ -334,7 +335,7 @@ export function keepRoom(
   const W = Math.min(generated.width, widest), H = Math.round((W * original.height) / original.width);
   const w = Math.min(WORK_WIDTH, W), h = Math.round((w * H) / W);
   const room = readPixels(original, w, h), picture = readPixels(generated, w, h);
-  const mask = findFurniture(room, picture);
+  const mask = findFurniture(room, picture, !!product);
   if (!mask) return null;
   const shift = product ? furnitureShift(room, picture, mask, product) : null;
 

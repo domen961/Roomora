@@ -362,8 +362,8 @@ async function closedPhotosOnly(photos: string[]): Promise<ClosedPhotos> {
   return { photos: photos.filter((_, i) => keep.includes(i)), details };
 }
 
-/** The drawn box, and the part of the photo it covers. */
-interface Guide { markup: string; area: Omit<ProductInPlace, "photo">; lengthArrow: boolean; seamCount: number; base: boolean }
+/** The drawn box, and the part of the photo it covers. `adds`: nothing in the room is replaced. */
+interface Guide { adds: boolean; markup: string; area: Omit<ProductInPlace, "photo">; lengthArrow: boolean; seamCount: number; base: boolean }
 
 /** Draws where the furniture goes, or returns null when the room couldn't be measured well enough. */
 async function buildGuide(
@@ -383,6 +383,8 @@ async function buildGuide(
     const xs = [...box.top, ...box.floor].map((p) => p.x / room.width), ys = [...box.top, ...box.floor].map((p) => p.y / room.height);
     const l0 = Math.min(...xs), r0 = Math.max(...xs), t0 = Math.min(...ys), b0 = Math.max(...ys), dx = (r0 - l0) * 0.08, dy = (b0 - t0) * 0.08;
     return {
+      // The old table has no outline when there is none, or when the edge of the photo cuts it off.
+      adds: kind === "table" && (spot.old_top?.length ?? 0) < 3,
       markup: drawPlacementGuide(box, room.width, room.height),
       area: { left: l0 - dx, right: r0 + dx, top: t0 - dy, bottom: b0 + dy },
       lengthArrow: !!box.length,
@@ -880,6 +882,9 @@ export async function placeInRoom(
   ]);
 
   const markup = areaGuide?.markup ?? sofaMarkup;
+  // Then every hint at removing something must go: the model took it as leave to clear away a chair
+  // and a placemat beside the new table.
+  const adds = (guided: boolean) => guided && !!areaGuide?.adds;
 
   const scaleNote = buildScaleNote(measurement, dimensions, category ?? eraseLabel);
   console.log(`[Furora] scale: refs=${JSON.stringify(measurement?.visible_refs ?? null)} ·${scaleNote || " (none)"}`);
@@ -894,8 +899,8 @@ export async function placeInRoom(
   // When placing a NON-sofa item (e.g. a table), any sofa/couch/bed in the room is NOT the
   // piece being replaced — the model tends to grab the biggest clear wall and erase the sofa
   // sitting there. Force it to keep the sofa and put the new piece on open floor in front.
-  const keepSofaClause = !isSofa
-    ? ` IMPORTANT — the room may already contain a sofa, couch, daybed or bed: it is NOT being replaced and MUST stay exactly where it is, fully visible and unchanged in the result. Place the ${productLabel} on open floor IN FRONT OF it — never on top of it, never against the wall behind it, and NEVER erase, shrink, hide or move the sofa/bed to make room.${isChair ? "" : ` (You may move or remove small chairs only if the ${productLabel} would directly overlap them.)`}`
+  const keepSofaClause = (guided: boolean) => !isSofa
+    ? ` IMPORTANT — the room may already contain a sofa, couch, daybed or bed: it is NOT being replaced and MUST stay exactly where it is, fully visible and unchanged in the result. Place the ${productLabel} on open floor IN FRONT OF it — never on top of it, never against the wall behind it, and NEVER erase, shrink, hide or move the sofa/bed to make room.${isChair || adds(guided) ? "" : ` (You may move or remove small chairs only if the ${productLabel} would directly overlap them.)`}`
     : "";
   const refCount = productResized.length;
 
@@ -922,12 +927,16 @@ export async function placeInRoom(
     ? ` BASE: the CYAN outline on the floor, inside the blue one, is the exact area the base of the ${productLabel} covers where it meets the floor. The base is turned together with the top: at floor level it touches all four sides of the cyan outline and nowhere goes beyond it. Draw the side of the base that faces this camera only as wide as the cyan outline is there, even if the reference photo(s) show a wider side of it. Its shape, slant and rounded corners stay as in the reference photo(s).`
     : "";
   const positionText = (guided: boolean) => isChair ? chairText(guided) : guided && isSofa ? sofaText : guided
-    ? `If a ${eraseLabel} already stands where the outline is, erase it completely, together with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. Place the ${productLabel} exactly where the outline drawn over the first image shows. The RED outline is the rectangle its top surface fills, at its real height; the BLUE outline is the area of floor directly below it. The top touches all four sides of the red outline, its long side runs along the long sides of the outline, and its base stands centered inside the blue outline. Position, angle and size are measured and final: do not move, rotate, enlarge or shrink it.${baseText}${lengthText} The coloured lines are instructions only: none of them may be visible in the finished photo.`
+    ? (adds(true)
+      ? `The ${productLabel} is ADDED to this room: NOTHING is removed or replaced. Any ${eraseLabel} that is already in the photo stays exactly where it is, complete with its legs and frame, everything lying on it and every chair around it, including chairs cut off by the edge of the photo. Where the outline comes close to them or crosses them, the pieces simply stand close together: the new one hides only what is directly behind it, and nothing is moved, shortened or cleared to make room. `
+      : `If a ${eraseLabel} already stands where the outline is, erase it completely, together with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. `) +
+      `Place the ${productLabel} exactly where the outline drawn over the first image shows. The RED outline is the rectangle its top surface fills, at its real height; the BLUE outline is the area of floor directly below it. The top touches all four sides of the red outline, its long side runs along the long sides of the outline, and its base stands centered inside the blue outline. Position, angle and size are measured and final: do not move, rotate, enlarge or shrink it.${baseText}${lengthText} The coloured lines are instructions only: none of them may be visible in the finished photo.`
     : `Replace the existing ${eraseLabel} in the room with the ${productLabel}. Erase the old ${eraseLabel} completely${sectionalClause} and place the ${productLabel} in the same spot — against the same wall, centered on the footprint the old ${eraseLabel} occupied. ORIENTATION: rotate it to match the old ${eraseLabel} exactly — its back flush and parallel to the wall behind it, squared to the room so it runs parallel to that wall and perpendicular to the side walls, aligned with the floorboards and the floor/wall lines. Do NOT angle or twist it out into the room.`;
   const sizeText = (guided: boolean) => guided ? "" : `${dimNote}${scaleNote}`;
   // Customers want to see the product itself, so nothing from the old furniture moves onto it.
-  const emptyText =
-    `EMPTY: show the ${productLabel} clean and empty, as sold. Things that lay or stood directly on the ${eraseLabel} it replaces${isSofa ? " (cushions, blankets, clothes, bags)" : " (vases, cloths, phones, papers, dishes)"} disappear together with it: do not put them on the ${productLabel} or move them anywhere else. This applies ONLY to that one piece: every other piece of furniture keeps everything that is on it, exactly as in the photo${isSofa ? " — for example, a coffee table in front of the sofa keeps its flowers, cloth and small items" : ""}.` +
+  const emptyText = (guided: boolean) => adds(guided)
+    ? `EMPTY: show the ${productLabel} clean and empty, as sold, with nothing on it, even if a reference photo shows decorations. Every other piece of furniture keeps everything that is on it, exactly as in the photo.`
+    : `EMPTY: show the ${productLabel} clean and empty, as sold. Things that lay or stood directly on the ${eraseLabel} it replaces${isSofa ? " (cushions, blankets, clothes, bags)" : " (vases, cloths, phones, papers, dishes)"} disappear together with it: do not put them on the ${productLabel} or move them anywhere else. This applies ONLY to that one piece: every other piece of furniture keeps everything that is on it, exactly as in the photo${isSofa ? " — for example, a coffee table in front of the sofa keeps its flowers, cloth and small items" : ""}.` +
     (isSofa ? `` : ` If a reference photo shows decorations on the ${productLabel}, leave them out too.`);
 
   // The model tends to copy the outline of the old sofa (e.g. adds a third side to an L-shape).
@@ -952,11 +961,11 @@ export async function placeInRoom(
     (refCount
       ? ` The reference photo(s) are the ONLY source for the ${productLabel}'s appearance: every part (top, edge, base, legs, upholstery) has exactly the material, colour, shape and proportions seen there, even if its name suggests otherwise. The room's light may tint it, but must not turn it into a different wood or colour. Ignore the background, lighting and camera angle of the reference photo(s). MATERIAL: copy the surface that is really there and never invent one: no squiggles, worm-like marks, curls, embossing or pattern that the reference photo(s) don't show.${closeUp ? ` The close-up shows what it is made of (kind of weave, speckles, grain, sheen, colour). It is much enlarged: in the room the same structure is many times finer, as fine as in the main photo, and only just visible close to the camera. Where it is too fine to see, show an even surface.` : ``}`
       : productDescription ? ` (${productDescription})` : ``) + `\n\n` +
-    `${emptyText}\n\n` +
-    `CRITICAL: keep the original room photo as it is otherwise — the SAME camera angle, perspective and framing, the SAME flooring (identical wood-plank/tile DIRECTION, pattern and joints — do not rotate, re-lay or re-render the floor; where you remove the old ${eraseLabel}, fill with floor that continues the existing planks in the same direction), and every other object (walls, window, curtains, artwork, rug, tables, lamps). Keep ${otherTypes} untouched.${keepSofaClause} Do NOT straighten, zoom or reframe. Things standing next to, in front of or behind the ${productLabel} keep their exact outline, size and position, to the pixel: never shrink, shift, bend or trim them to make room for it; let them overlap it, or let it overlap them, as they would in reality. The one thing that MUST change around the ${productLabel} is light: the floor, rug, walls and furniture near it have to show the shadows and reflections it really causes, as described under LIGHTING.\n\n` +
-    `Place exactly ONE ${productLabel} with the same shape and configuration as the reference. STRUCTURE: assemble it correctly with its parts properly stacked and aligned exactly as in the reference — a top or surface must sit CENTERED, level and symmetric directly over its base, pedestal or legs (never shifted, tilted or offset to one side, never floating). Do not duplicate, extend, or reshape it into a larger/L-shaped/sectional arrangement even if the old ${eraseLabel} was bigger. If it is smaller than the old furniture, leave the extra as empty floor. It stands with its full weight flat on the floor.${shapeText}${closedText(guided)}${sizeText(guided)}\n\n` +
+    `${emptyText(guided)}\n\n` +
+    `CRITICAL: keep the original room photo as it is otherwise — the SAME camera angle, perspective and framing, the SAME flooring (identical wood-plank/tile DIRECTION, pattern and joints — do not rotate, re-lay or re-render the floor${adds(guided) ? `` : `; where you remove the old ${eraseLabel}, fill with floor that continues the existing planks in the same direction`}), and every other object (walls, window, curtains, artwork, rug, tables, lamps). Keep ${otherTypes} untouched.${keepSofaClause(guided)} Do NOT straighten, zoom or reframe. Things standing next to, in front of or behind the ${productLabel} keep their exact outline, size and position, to the pixel: never shrink, shift, bend or trim them to make room for it; let them overlap it, or let it overlap them, as they would in reality. The one thing that MUST change around the ${productLabel} is light: the floor, rug, walls and furniture near it have to show the shadows and reflections it really causes, as described under LIGHTING.\n\n` +
+    `Place exactly ONE ${productLabel} with the same shape and configuration as the reference. STRUCTURE: assemble it correctly with its parts properly stacked and aligned exactly as in the reference — a top or surface must sit CENTERED, level and symmetric directly over its base, pedestal or legs (never shifted, tilted or offset to one side, never floating). Do not duplicate, extend, or reshape it into a larger/L-shaped/sectional arrangement${adds(guided) ? `` : ` even if the old ${eraseLabel} was bigger. If it is smaller than the old furniture, leave the extra as empty floor`}. It stands with its full weight flat on the floor.${shapeText}${closedText(guided)}${sizeText(guided)}\n\n` +
     `LIGHTING: the result must look as if the ${productLabel} was physically standing in the room when this photo was taken — never like a cut-out pasted on top. First work out where the room's light comes from (windows, lamps, ceiling light), how strong and how warm or cool each source is, and which way existing objects cast their shadows. Then light the ${productLabel} with exactly that light: surfaces facing a source are brighter and take on its colour, surfaces facing away and undersides fall into shade. ` +
-    `It must cast shadows consistent with the other objects in the photo: a tight dark contact shadow where it touches the floor, a broader soft shadow spreading away from the light, and clearly darker floor underneath it. If the floor is glossy, show its faint blurred reflection there and let it block reflections of the window or lamps behind it. Nearby surfaces pick up a subtle tint of its colour. Remove the shadows and reflections of the old ${eraseLabel}.\n\n` +
+    `It must cast shadows consistent with the other objects in the photo: a tight dark contact shadow where it touches the floor, a broader soft shadow spreading away from the light, and clearly darker floor underneath it. If the floor is glossy, show its faint blurred reflection there and let it block reflections of the window or lamps behind it. Nearby surfaces pick up a subtle tint of its colour.${adds(guided) ? `` : ` Remove the shadows and reflections of the old ${eraseLabel}.`}\n\n` +
     `PHOTOREALISM: a REAL photograph, not a 3D/CGI render. Reproduce the true materials of the reference photo(s) at their real, fine scale, with natural highlights. Match this photo's own exposure, contrast, white balance, focus softness, lens character and sensor noise, so its edges are exactly as soft as those of the furniture beside it.`;
 
   const images = [roomResized, ...productResized, ...(closeUp ? [closeUp] : [])];
