@@ -87,10 +87,11 @@ export default async function handler(req: any, res: any) {
     form.append("prompt", prompt);
     form.append("size", size || "auto");
     form.append("quality", q);               // low | medium | high (client-overridable; default medium)
-    // Large pictures as JPEG: as PNG they exceed the 4.5 MB the server may send back.
+    // JPEG: a PNG of 3 MB took 40 seconds to download on a slow connection, and large ones exceed
+    // the 4.5 MB the server may send back.
     const [across, down] = String(size ?? "").split("x").map(Number);
-    const large = isPlacement && across * down > 2_400_000;
-    if (large) { form.append("output_format", "jpeg"); form.append("output_compression", "90"); }
+    const large = across * down > 2_400_000;
+    if (isPlacement) { form.append("output_format", "jpeg"); form.append("output_compression", large ? "90" : "95"); }
     // Transparent drawing over the first image, showing where the product goes (2.5/2.6 only).
     const guide = isPlacement && markup ? dataUrlToBlob(markup) : null;
     if (guide) form.append("markup", guide.blob, "guide.png");
@@ -114,7 +115,7 @@ export default async function handler(req: any, res: any) {
     const b64 = data?.data?.[0]?.b64_json;
     if (!b64) return answer(502, { error: "no image returned" });
     if (data?.usage) console.log("openai-image usage:", JSON.stringify(data.usage));
-    return answer(200, { image: `data:image/${large ? "jpeg" : "png"};base64,${b64}`, usage: data?.usage ?? null });
+    return answer(200, { image: `data:image/${isPlacement ? "jpeg" : "png"};base64,${b64}`, usage: data?.usage ?? null });
   } catch (err) {
     console.error("openai-image exception:", err);
     return answer(500, { error: "openai image exception", detail: err instanceof Error ? err.message : String(err) });

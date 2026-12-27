@@ -41,9 +41,14 @@ export interface Size { lengthCm: number; widthCm: number; heightCm: number }
  * `front`: which way a chair faces. `length`: which way a table's long side runs.
  * `seams`: joint lines in a table's top. `base`: floor area of its central column.
  * `shape`: the real edge of a table's top, when it is more than a rectangle.
+ * `solid`: slices of a plain table with a central column, from the floor up. `light`: how bright it is there.
+ * `stripes`: lines along the length of the top, for the direction of the wood grain.
  * `tight`: at its real size the table doesn't fit in the free space; this is where it overlaps least.
  */
-export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point]; length?: [Point, Point]; seams?: Array<[Point, Point]>; base?: Point[]; shape?: Point[]; tight?: boolean }
+export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point]; length?: [Point, Point]; seams?: Array<[Point, Point]>; base?: Point[]; shape?: Point[]; solid?: (profile: number[]) => Slice[]; stripes?: Array<[Point, Point]>; tight?: boolean }
+/** Measured in the product's main photo. */
+export interface ProductLook { colour: [number, number, number]; profile: number[] }
+export interface Slice { edge: Point[]; light: number }
 
 /** How far a chair is turned away from the camera: front, one side and depth are all visible. */
 const CHAIR_TURN_DEG = 35;
@@ -152,7 +157,7 @@ const USUAL_WIDTH = { dining: [75, 130], coffee: [45, 90] };
  * one would then come out too small or too large. Only the scale changes, not the direction.
  */
 function fitToTop(camera: Camera, short: number, high: number): Camera {
-  const [least, most] = high >= 60 ? USUAL_WIDTH.dining : USUAL_WIDTH.coffee;
+  const [least, most] = high >= 68 ? USUAL_WIDTH.dining : USUAL_WIDTH.coffee;
   const scale = Math.min(most, Math.max(least, short)) / short;
   return { ...camera, heightCm: Math.min(200, high + (camera.heightCm - high) * scale) };
 }
@@ -195,12 +200,13 @@ export function computePlacement(
   let camera = findCamera(m.refs ?? [], imageW, imageH);
   if (!camera) return null;
 
-  // Feet that can be seen show best how the old table stands; otherwise its top does.
-  let measured = kind === "table" && m.edge_from !== "table_feet" ? measureTop(m, imageW, imageH, camera) : null;
+  let measured = kind === "table" ? measureTop(m, imageW, imageH, camera) : null;
   if (measured) {
     camera = fitToTop(camera, measured.short, m.old_top_height_cm!);
     measured = measureTop(m, imageW, imageH, camera) ?? measured;
   }
+  // Feet that can be seen show best how the old table stands; its top then only served for the scale.
+  if (m.edge_from === "table_feet") measured = null;
   if (camera.heightCm <= size.heightCm + 20) return null;
   const cam = lens(imageW, imageH, camera);
   const spot = (measured && cam.toPhoto(measured.centre, 0)) ?? m.spot;
@@ -268,7 +274,29 @@ export function computePlacement(
         const l = (size.lengthCm * details.base.length) / 200, w = (size.widthCm * details.base.width) / 200;
         const base = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) =>
           cam.toPhoto({ x: c.x + ux * i * l - uy * j * w, y: c.y + uy * i * l + ux * j * w }, 0));
-        if (base.every(isPointOrNull)) box.base = base;
+        if (base.every(isPointOrNull)) {
+          box.base = base;
+          box.stripes = [];
+          for (let j = -size.widthCm / 2 + 1.5; j < size.widthCm / 2; j += 2.5) {
+            const from = onTop(-size.lengthCm / 2, j), to = onTop(size.lengthCm / 2, j);
+            if (from && to) box.stripes.push([from, to]);
+          }
+          box.solid = (profile) => {
+            const slices: Slice[] = [], thick = 4;
+            const slice = (shape: Point[], height: number, light: number) => {
+              const edge = shape.map((p) => cam.toPhoto({ x: c.x + ux * p.x - uy * p.y, y: c.y + uy * p.x + ux * p.y }, height));
+              if (edge.every(isPointOrNull)) slices.push({ edge, light });
+            };
+            const top = topEdge(size, details.top ?? { oval: false, corner: 0 });
+            for (let z = 0; z < size.heightCm - thick; z++) {
+              const k = profile[Math.floor((z / (size.heightCm - thick)) * profile.length)] ?? 1;
+              slice(topEdge({ ...size, lengthCm: l * 2 * k, widthCm: w * 2 * k }, { oval: false, corner: 30 }), z, 0.5 + (0.15 * z) / size.heightCm);
+            }
+            for (let z = size.heightCm - thick; z < size.heightCm; z += 0.5) slice(top, z, 0.6);
+            slice(top, size.heightCm, 1);
+            return slices;
+          };
+        }
       }
       box.seams = details.seams.flatMap(({ runs, position }) => {
         const k = position / 100 - 0.5;
@@ -406,4 +434,40 @@ export function drawPlacementGuide(box: PlacementBox, imageW: number, imageH: nu
     ctx.stroke();
   }
   return canvas.toDataURL("image/png");
+}
+
+/**
+ * Draws a plain, solid table in its place in the room, with its joints. The image model treats
+ * outlines as a hint, and made tables up to 15% too large or too small; it keeps to a solid shape.
+ * `profile`: width of the base from the floor up, compared with its width on the floor.
+ */
+export function drawSolidTable(room: HTMLImageElement, box: PlacementBox, { colour, profile }: ProductLook): string | null {
+  const slices = box.solid?.(profile);
+  if (!slices?.length) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = room.width;
+  canvas.height = room.height;
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(room, 0, 0);
+  const paint = (light: number) => `rgb(${colour.map((v) => Math.round(v * light)).join(",")})`;
+  for (const { edge, light } of slices) {
+    ctx.fillStyle = paint(light);
+    ctx.beginPath();
+    edge.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Without these the model sometimes laid the wood grain across the table. Only on the top: the last slice.
+  ctx.save();
+  ctx.beginPath();
+  slices[slices.length - 1].edge.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.clip();
+  ctx.strokeStyle = paint(0.86);
+  ctx.lineWidth = Math.max(1, Math.max(room.width, room.height) / 1200);
+  for (const [a, b] of box.stripes ?? []) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+  ctx.restore();
+  ctx.strokeStyle = paint(0.35);
+  ctx.lineWidth = Math.max(1.5, Math.max(room.width, room.height) / 800);
+  for (const [a, b] of box.seams ?? []) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+  return canvas.toDataURL("image/jpeg", 0.9);
 }

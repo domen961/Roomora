@@ -1,7 +1,7 @@
 // All image generation runs on OpenAI (server proxy /api/openai-image). Gemini was
 // fully removed — no client-exposed key, no Google dependency.
 import { MAX_PHOTOS, withoutCopies } from "./productPhotos";
-import { computePlacement, drawPlacementGuide, type PlacementSpot, type Seam, type TableDetails } from "./placementGuide";
+import { computePlacement, drawPlacementGuide, drawSolidTable, type ProductLook, type PlacementSpot, type Seam, type TableDetails } from "./placementGuide";
 import { computeSofaPlacement, drawSofaGuide, type SofaShape, type SofaSpot } from "./sofaGuide";
 import { keepRoom, type ProductInPlace } from "./keepRoom";
 import { PhotoProblem } from "./photoProblem";
@@ -368,7 +368,7 @@ async function closedPhotosOnly(photos: string[]): Promise<ClosedPhotos> {
 }
 
 /** The drawn box, and the part of the photo it covers. `adds`: nothing in the room is replaced. `tight`: it doesn't fit. */
-interface Guide { adds: boolean; tight: boolean; markup: string; area: Omit<ProductInPlace, "photo">; lengthArrow: boolean; seamCount: number; seamsAcross: boolean; base: boolean; shaped: boolean }
+interface Guide { adds: boolean; tight: boolean; markup: string; area: Omit<ProductInPlace, "photo">; lengthArrow: boolean; seamCount: number; seamsAcross: boolean; base: boolean; shaped: boolean; solid: ((look: ProductLook) => string | null) | null }
 
 /** Draws where the furniture goes, or returns null when the room couldn't be measured well enough. */
 async function buildGuide(
@@ -398,10 +398,49 @@ async function buildGuide(
       base: !!box.base,
       seamsAcross: !!(await details)?.seams.every((s) => s.runs === "across"),
       shaped: !!box.shape,
+      solid: box.solid ? (look) => drawSolidTable(room, box, look) : null,
     };
   } catch {
     return null;
   }
+}
+
+/** Typical colour of a table, and how its base narrows or widens, from a photo on a light background. */
+async function tableLook(photo: string): Promise<ProductLook> {
+  const img = await loadImage(photo), canvas = document.createElement("canvas");
+  const w = canvas.width = 400, h = canvas.height = Math.max(1, Math.round((400 * img.height) / img.width));
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(img, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data, seen: number[][] = [[], [], []], widths: number[] = [];
+  for (let y = 0; y < h; y++) {
+    let first = w, last = -1;
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (Math.min(d[i], d[i + 1], d[i + 2]) >= 215) continue;
+      seen.forEach((s, k) => s.push(d[i + k]));
+      first = Math.min(first, x);
+      last = x;
+    }
+    widths.push(last - first + 1);
+  }
+  const middle = (s: number[]) => s.sort((a, b) => a - b)[s.length >> 1] ?? 150;
+  return { colour: [middle(seen[0]), middle(seen[1]), middle(seen[2])], profile: baseProfile(widths, w) };
+}
+
+/** `widths`: how wide the table is in each row of the photo, from the top. Empty when the base can't be told apart. */
+function baseProfile(widths: number[], across: number): number[] {
+  const rows = [...widths].reverse(), start = rows.findIndex((n) => n > across * 0.05);
+  const up = rows.slice(Math.max(0, start)), end = up.findIndex((n) => n <= 0), table = end < 0 ? up : up.slice(0, end);
+  const widest = Math.max(...table, 0);
+  // Rounded corners make the lowest rows narrower: the floor width is the widest of the lowest part.
+  const floor = Math.max(...table.slice(0, Math.ceil(table.length * 0.2)), 0);
+  if (start < 0 || floor < across * 0.08 || floor > widest * 0.75) return [];
+  // The frame or the top begins where it suddenly gets much wider.
+  const top = table.findIndex((n) => n > floor * 1.15);
+  if (top < table.length * 0.3) return [];
+  const low = table.findIndex((n) => n >= floor * 0.97);
+  const base = table.slice(low, top - 1).map((n) => Math.min(1, n / floor));
+  return base.length >= 10 && Math.min(...base) >= 0.35 ? base : [];
 }
 
 const knownSofaSpots = new Map<string, SofaSpot>();
@@ -918,7 +957,10 @@ export async function placeInRoom(
     throw new PhotoProblem("too_big", `${long} × ${short} cm`);
   }
 
-  const markup = areaGuide?.markup ?? sofaMarkup;
+  // A table on a central column is drawn into the photo as a solid shape; others get an outline.
+  const drawnIn = areaGuide?.solid && productResized[0]
+    ? await tableLook(productResized[0]).then(areaGuide.solid).catch(() => null) : null;
+  const markup = drawnIn ? undefined : areaGuide?.markup ?? sofaMarkup;
   // Then every hint at removing something must go: the model took it as leave to clear away a chair
   // and a placemat beside the new table.
   const adds = (guided: boolean) => guided && !!areaGuide?.adds;
@@ -941,7 +983,7 @@ export async function placeInRoom(
     : "";
   const refCount = productResized.length;
 
-  console.log(`[Furora] position guide: ${markup ? "yes" : "no"}`);
+  console.log(`[Furora] position guide: ${drawnIn ? "solid" : markup ? "outline" : "no"}`);
 
   // A chair copied straight from a front-on shop photo looks pasted in, so it always gets a turn.
   const turnText = `The reference photo may show the ${productLabel} straight from the front: do not copy that view. Turn the real object and draw it as this room's camera sees it: from slightly above, in a three-quarter view with its front, one side and the depth of the seat visible, and all legs standing on the floor in the room's perspective.`;
@@ -963,7 +1005,16 @@ export async function placeInRoom(
   const baseText = areaGuide?.base
     ? ` BASE: the CYAN outline on the floor, inside the blue one, is the exact area the base of the ${productLabel} covers where it meets the floor. The base is turned together with the top: at floor level it touches all four sides of the cyan outline and nowhere goes beyond it. Draw the side of the base that faces this camera only as wide as the cyan outline is there, even if the reference photo(s) show a wider side of it. Its shape, slant and rounded corners stay as in the reference photo(s).`
     : "";
-  const positionText = (guided: boolean) => isChair ? chairText(guided) : guided && isSofa ? sofaText : guided
+  // The green arrow and magenta line belong to the outline and are not in the solid drawing.
+  const solidText = !drawnIn ? "" :
+    `A plain, single-coloured stand-in for the ${productLabel} is already drawn into the first image, exactly where it will stand. Turn this stand-in into the real, photographed ${productLabel} from the reference photo(s). SIZE AND PLACE are measured and final: the edge of the finished top runs exactly along the edge of the drawn top all the way round, also at the end nearest to the camera, and the base stands on exactly the same area of floor. Do not move, turn, enlarge, shrink, lengthen or shorten it. The stand-in only shows size, place, angle and the outline of the top: its flat colour and missing details are not part of the design. Materials, thickness and profile of the edge, the frame under the top, and the exact slant and rounding of the base come from the reference photo(s). Nothing of the flat drawing may remain visible. ` +
+    `The SECOND image is the same room before the stand-in was drawn. Use it to see what the drawing covers. ` +
+    (adds(true)
+      ? `Nothing in this room is removed or replaced: every other piece of furniture stays exactly where it is with everything on it. Anything nearer to the camera than the ${productLabel}, such as a shelf or a plant at the edge of the photo, stays in front of it and hides part of it. `
+      : `The ${eraseLabel} that stands in the same place there is replaced: remove it completely with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. `) +
+    `GRAIN: the faint parallel stripes on the drawn top only show which way its LENGTH runs, from one rounded or short end to the other; they are not lines of the design. Wood grain is fixed to the table and turns with it: grain that runs along the length in the reference photo(s) runs parallel to these stripes here, whatever direction it has on the page there. A top without grain, such as stone or glass, gets none. ` +
+    (seamCount ? `JOINTS: the ${seamCount === 1 ? "dark line" : `${seamCount} dark lines`} across the drawn top ${seamCount === 1 ? "is the place of its one real joint" : "are the places of its real joints"}. The finished top has exactly ${seamCount === 1 ? "that one" : "those"} and no other line, above all none along its length.` : `The top has no joint lines.`);
+  const positionText = (guided: boolean) => guided && drawnIn ? solidText : isChair ? chairText(guided) : guided && isSofa ? sofaText : guided
     ? (adds(true)
       ? `The ${productLabel} is ADDED to this room: NOTHING is removed or replaced. Any ${eraseLabel} that is already in the photo stays exactly where it is, complete with its legs and frame, everything lying on it and every chair around it, including chairs cut off by the edge of the photo. Where the outline comes close to them or crosses them, the pieces simply stand close together: the new one hides only what is directly behind it, and nothing is moved, shortened or cleared to make room. Anything nearer to the camera than the ${productLabel}, such as a shelf or a plant at the edge of the photo, stays in front of it and hides part of it. `
       : `If a ${eraseLabel} already stands where the outline is, erase it completely, together with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. `) +
@@ -989,8 +1040,8 @@ export async function placeInRoom(
 
   const promptText = (guided: boolean) =>
     `You are editing the FIRST image, a photo of a real room.` +
-    (refCount ? ` The other ${refCount === 1 ? "image is a reference photo" : "images are reference photos"} of a ${productLabel} to place into that room.` : ``) +
-    (refCount > 1 ? ` The second image is its main photo; the ones after it only show the same piece from other angles. Where they differ, follow the main photo.` : ``) +
+    (refCount ? ` ${guided && drawnIn ? `The second image is the same room without the drawing.` : ``} The other ${refCount === 1 ? "image is a reference photo" : "images are reference photos"} of a ${productLabel} to place into that room.` : ``) +
+    (refCount > 1 ? ` The ${guided && drawnIn ? "third" : "second"} image is its main photo; the ones after it only show the same piece from other angles. Where they differ, follow the main photo.` : ``) +
     (closeUp ? ` The LAST image is not a piece of furniture but a strongly enlarged close-up of the ${productLabel}'s surface, cut from its main photo.` : ``) + `\n\n` +
     positionText(guided) +
     // The photo alone decides how the product looks: descriptions can name the wrong colour, or
@@ -1012,6 +1063,10 @@ export async function placeInRoom(
   // OpenAI now and then answers "No actionable edit annotations were found" to a perfectly good
   // outline. Try once more, then place without it: a less exact picture beats an error.
   const render = async (): Promise<string> => {
+    if (drawnIn) {
+      const [room, plain] = await Promise.all([resizeImage(drawnIn, 1536, 1536, 0.92), resizeImage(roomResized, 1024, 1024, 0.88)]);
+      return generateImage(promptText(true), [room, plain, ...productResized], size, "medium", { model: PLACEMENT_MODEL });
+    }
     for (let attempt = 1; markup && attempt <= 2; attempt++) {
       try {
         return await generateImage(promptText(true), images, size, "medium", { model: PLACEMENT_MODEL, markup });
