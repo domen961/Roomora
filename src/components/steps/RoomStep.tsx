@@ -8,7 +8,7 @@ import { openCamera, takePhoto } from "@/lib/camera";
 import { PhotoProblem } from "@/lib/photoProblem";
 import { checkGenPoint, ticketFor, ticketOf } from "@/lib/quota";
 import { NoPicture } from "@/lib/refusal";
-import { supabase } from "@/lib/supabase";
+import { putCapture, watchCapture } from "@/lib/captures";
 import { useKeepAwake } from "@/lib/keepAwake";
 import { t } from "@/lib/i18n";
 import Logo from "@/components/Logo";
@@ -70,34 +70,14 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
       .catch(console.error);
   }, [captureUrl]);
 
-  // Subscribe to Supabase Realtime for phone photo
+  // Wait for the phone
   useEffect(() => {
     if (isMobile) return;
-    const channel = supabase
-      .channel("room_captures:" + token)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",  // catch both INSERT (first shot) and UPDATE (retry)
-          schema: "public",
-          table: "room_captures",
-          filter: `token=eq.${token}`,
-        },
-        (payload) => {
-          const row = payload.new as { photo?: string; result: string | null };
-          if (row.result) {
-            // Direct mode: phone already ran Gemini — just surface the result
-            setPhoneStatus("received");
-            onResult(row.result);
-          } else if (row.photo && !row.result) {
-            // Relay mode (legacy): desktop processes the photo
-            setPhoneStatus("received");
-            processRoomPhoto(row.photo, token);
-          }
-        }
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return watchCapture(token, ({ photo, result }) => {
+      setPhoneStatus("received");
+      if (result) onResult(result);                        // the phone has made the picture
+      else if (photo) processRoomPhoto(photo, token);      // it couldn't, so this computer does
+    });
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Start camera on mobile
@@ -155,20 +135,11 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
         );
         owedRef.current = null;
 
-        // Save compressed result back to room_captures so phone can display it
+        // The phone is waiting for it too
         if (captureToken) {
-          compressDataUrl(result, 700, 0.70).then((compressed) => {
-            supabase
-              .from("room_captures")
-              .update({ result: compressed })
-              .eq("token", captureToken)
-              .then(() => {
-                // Auto-clean after 15 minutes
-                setTimeout(() => {
-                  supabase.from("room_captures").delete().eq("token", captureToken).then(() => {});
-                }, 900_000);
-              });
-          });
+          compressDataUrl(result, 700, 0.70)
+            .then((compressed) => putCapture(captureToken, { result: compressed }))
+            .catch((err) => console.warn("[Furora] not sent to the phone:", err));
         }
 
         onResult(result);

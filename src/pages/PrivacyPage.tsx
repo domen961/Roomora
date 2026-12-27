@@ -73,8 +73,9 @@ export default function PrivacyPage() {
             collected are deleted automatically, at the latest within about a day.
           </p>
           <p>
-            Room photos captured through the phone hand-off flow are stored only transiently and are
-            <strong className="text-foreground"> automatically deleted within about 15 minutes</strong>. We do not use room photos to train
+            When a phone passes a picture on to a computer, it is held in our database until the computer has
+            received it. It can be opened only with the one-time code on that computer's screen, for 15 minutes at
+            most, and is <strong className="text-foreground">deleted automatically, at the latest within about a day</strong>. We do not use room photos to train
             our own models, and we do not sell them. Merchants and shoppers should not include people, faces, or
             other sensitive content in room photos.
           </p>

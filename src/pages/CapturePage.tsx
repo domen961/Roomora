@@ -1,7 +1,7 @@
 import { useParams } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { Camera, Download, ImageIcon, Loader2, AlertCircle, RefreshCw, RotateCcw, Share2 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { putCapture, watchCapture } from "@/lib/captures";
 import { getProduct, getVariants, type ProductVariant } from "@/lib/db";
 import { placeInRoom } from "@/lib/gemini";
 import { openCamera, ROOM_PHOTO_SIZE, takePhoto } from "@/lib/camera";
@@ -142,24 +142,15 @@ export default function CapturePage() {
         setResultImage(result);
         setPhase("result");
 
-        // Save compressed result to Supabase so desktop can pick it up too
-        compressDataUrl(result, 700, 0.70).then((compressed) => {
-          supabase.from("room_captures")
-            .upsert({ token, result: compressed })
-            .then(() => {
-              setTimeout(() => {
-                supabase.from("room_captures").delete().eq("token", token).then(() => {});
-              }, 900_000);
-            });
-        });
+        // The computer with the QR code shows it too
+        compressDataUrl(result, 700, 0.70)
+          .then((compressed) => putCapture(token, { result: compressed }))
+          .catch((err) => console.warn("[Furora] not sent to the computer:", err));
 
       } else {
         // ── RELAY MODE (legacy): upload photo, wait for desktop ──────────────
-        const { error: dbError } = await supabase
-          .from("room_captures")
-          .upsert({ token, photo, result: null });
-        if (dbError) throw new Error(dbError.message);
-        // result will arrive via the Realtime subscription below
+        await putCapture(token, { photo });
+        // the result arrives in watchCapture below
       }
     } catch (err) {
       if (err instanceof PhotoProblem) setProblem(err);
@@ -170,21 +161,12 @@ export default function CapturePage() {
     }
   };
 
-  // ── Relay mode: subscribe for result coming back from desktop ─────────────
+  // ── Relay mode: wait for the result coming back from desktop ─────────────
   useEffect(() => {
     if (!token || isDirectMode) return;
-    const channel = supabase
-      .channel("capture_result:" + token)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "room_captures", filter: `token=eq.${token}` },
-        (payload) => {
-          const result = (payload.new as { result: string | null }).result;
-          if (result) { setResultImage(result); setPhase("result"); }
-        }
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return watchCapture(token, ({ result }) => {
+      if (result) { setResultImage(result); setPhase("result"); }
+    });
   }, [token, isDirectMode]);
 
   // Only a photo that is processed here can be large; in relay mode it goes through the database.

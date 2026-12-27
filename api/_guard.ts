@@ -153,6 +153,6 @@ export async function refusePicture(req: any, ticket: unknown): Promise<{ status
 
 const quietly = (work: Promise<unknown>) => work.then(() => {}, (err) => console.error("guard:", err));
 export const returnPicture = (ticket: unknown) => isTicket(ticket) ? quietly(rpc("return_picture", { p_ticket: ticket })) : Promise.resolve();
-export const clearUsage = () => quietly(rpc("clear_usage"));
+export const clearUsage = () => Promise.all([quietly(rpc("clear_usage")), quietly(rpc("clear_captures"))]);
 /** Starter and Pro shops get their monthly points (supabase/migrations/20261227_monthly_points.sql). */
 export const renewPoints = () => quietly(rpc("renew_points"));
