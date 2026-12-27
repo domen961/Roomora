@@ -90,8 +90,17 @@ const closedSchema = {
       required: ["kind", "length_percent", "width_percent"],
       additionalProperties: false,
     },
+    top: {
+      type: "object",
+      properties: {
+        shape: { type: "string", enum: ["straight", "oval", "other"] },
+        corner_percent: { type: "number" },
+      },
+      required: ["shape", "corner_percent"],
+      additionalProperties: false,
+    },
   },
-  required: ["photos", "base"],
+  required: ["photos", "base", "top"],
   additionalProperties: false,
 };
 
@@ -101,7 +110,9 @@ Look at the seams across the top: a closed extendable table usually has one seam
 
 For each photo also list the seams: the joint lines you can really see in the table's top. Leave out wood grain, reflections and the edge of the top; an empty list if there are none. runs: "across" if the seam goes from one LONG side of the top to the other, "along" if it goes from one END to the other. Judge this by the table itself, not by the direction on the page. position: where it lies, in percent. For "across", 0 is the end of the table on the left of the photo and 100 the other end; for "along", 0 is the long side nearer to the camera and 100 the other one. A seam exactly in the middle is 50.
 
-base: kind is "pedestal" if the table stands on ONE solid central column or block, "other" for separate legs, two supports or anything else. For a pedestal, give the area it covers at FLOOR level: length_percent = its size along the table's length, in percent of the length of the CLOSED top; width_percent = its size along the table's width, in percent of the width of the top. A photo straight from the front shows only the length; judge the width from a photo that shows the table at an angle, allowing for perspective. Use 0 for both if the kind is "other".`;
+base: kind is "pedestal" if the table stands on ONE solid central column or block, "other" for separate legs, two supports or anything else. For a pedestal, give the area it covers at FLOOR level: length_percent = its size along the table's length, in percent of the length of the CLOSED top; width_percent = its size along the table's width, in percent of the width of the top. A photo straight from the front shows only the length; judge the width from a photo that shows the table at an angle, allowing for perspective. Use 0 for both if the kind is "other".
+
+top: the outline of the CLOSED top seen from straight above. shape: "straight" if the long sides are straight in the middle, whatever the corners are like; "oval" if the whole edge is one continuous curve like an ellipse; "other" for anything else. A photo from the front flattens the curves: rounded ends then look pointed, so judge by the photo that shows most of the surface. corner_percent, for "straight" only: the radius of the rounded corners in percent of the WIDTH of the top. 0 = sharp corners, about 10 = slightly rounded, 50 = each end is a full half circle, as on a running track. Use 0 for the other shapes.`;
 
 const line = {
   type: "object",

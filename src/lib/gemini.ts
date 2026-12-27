@@ -318,6 +318,7 @@ interface ClosedPhotos { photos: string[]; details: TableDetails | null }
 interface ClosedAnswer {
   photos: Array<{ photo: number; state: string; seams?: Seam[] }>;
   base?: { kind: string; length_percent: number; width_percent: number };
+  top?: { shape: string; corner_percent: number };
 }
 
 // Which photos show the table closed, remembered so trying again asks only once.
@@ -347,11 +348,13 @@ async function closedPhotosOnly(photos: string[]): Promise<ClosedPhotos> {
       // The first closed photo decides. More than three seams would be a misreading.
       const seams = found.photos.find((p) => p.photo - 1 === closed[0])?.seams
         ?.filter((s) => s.position > 5 && s.position < 95) ?? [];
-      const b = found.base, sensible = (percent: number) => percent >= 10 && percent <= 100;
+      const t = found.top, b = found.base, sensible = (percent: number) => percent >= 10 && percent <= 100;
       known = { keep, details: {
         seams: seams.length <= 3 ? seams : [],
         base: b?.kind === "pedestal" && sensible(b.length_percent) && sensible(b.width_percent)
           ? { length: b.length_percent, width: b.width_percent } : null,
+        top: t?.shape === "oval" ? { oval: true, corner: 0 }
+          : t?.shape === "straight" && t.corner_percent >= 4 && t.corner_percent <= 50 ? { oval: false, corner: t.corner_percent } : null,
       } };
       knownClosed.set(cacheKey, known);
     } catch (err) {
@@ -365,7 +368,7 @@ async function closedPhotosOnly(photos: string[]): Promise<ClosedPhotos> {
 }
 
 /** The drawn box, and the part of the photo it covers. `adds`: nothing in the room is replaced. `tight`: it doesn't fit. */
-interface Guide { adds: boolean; tight: boolean; markup: string; area: Omit<ProductInPlace, "photo">; lengthArrow: boolean; seamCount: number; base: boolean }
+interface Guide { adds: boolean; tight: boolean; markup: string; area: Omit<ProductInPlace, "photo">; lengthArrow: boolean; seamCount: number; seamsAcross: boolean; base: boolean; shaped: boolean }
 
 /** Draws where the furniture goes, or returns null when the room couldn't be measured well enough. */
 async function buildGuide(
@@ -393,6 +396,8 @@ async function buildGuide(
       lengthArrow: !!box.length,
       seamCount: box.seams?.length ?? 0,
       base: !!box.base,
+      seamsAcross: !!(await details)?.seams.every((s) => s.runs === "across"),
+      shaped: !!box.shape,
     };
   } catch {
     return null;
@@ -953,7 +958,7 @@ export async function placeInRoom(
   const lengthText = (areaGuide?.lengthArrow
     ? ` LENGTH: the GREEN double arrow beside the outline shows which way the LENGTH of the ${productLabel} runs in this room, from one end to the other. Wood grain is fixed to the table and turns with it: grain that runs along the length in the reference photo(s) runs PARALLEL to the green arrow here. Do not copy the direction it has on the page of the reference photo(s).`
     : "") + (seamCount
-    ? ` JOINT: the thin MAGENTA ${seamCount === 1 ? "line" : "lines"} inside the red outline ${seamCount === 1 ? "marks the one place" : `mark the ${seamCount} places`} where the top of the ${productLabel} is divided. Draw its real joint, as fine and dark as in the reference photo(s), exactly on ${seamCount === 1 ? "that line, from edge to edge. The top has no other joint" : "those lines, from edge to edge. The top has no other joints"}, whatever direction it has on the page of the reference photo(s).`
+    ? ` JOINT: the thin MAGENTA ${seamCount === 1 ? "line" : "lines"} inside the red outline ${seamCount === 1 ? "marks the one place" : `mark the ${seamCount} places`} where the top of the ${productLabel} is divided. Draw its real joint, as fine and dark as in the reference photo(s), exactly on ${seamCount === 1 ? "that line, from edge to edge. The top has no other joint" : "those lines, from edge to edge. The top has no other joints"}, whatever direction it has on the page of the reference photo(s).${areaGuide?.seamsAcross ? ` It runs ACROSS the table, so the top consists of exactly ${["two", "three", "four"][seamCount - 1] ?? seamCount + 1} pieces. NO line runs along the LENGTH, in the direction of the green arrow: between the joints and the ends the surface is one unbroken sheet of wood grain.` : ``}`
     : "");
   const baseText = areaGuide?.base
     ? ` BASE: the CYAN outline on the floor, inside the blue one, is the exact area the base of the ${productLabel} covers where it meets the floor. The base is turned together with the top: at floor level it touches all four sides of the cyan outline and nowhere goes beyond it. Draw the side of the base that faces this camera only as wide as the cyan outline is there, even if the reference photo(s) show a wider side of it. Its shape, slant and rounded corners stay as in the reference photo(s).`
@@ -962,7 +967,7 @@ export async function placeInRoom(
     ? (adds(true)
       ? `The ${productLabel} is ADDED to this room: NOTHING is removed or replaced. Any ${eraseLabel} that is already in the photo stays exactly where it is, complete with its legs and frame, everything lying on it and every chair around it, including chairs cut off by the edge of the photo. Where the outline comes close to them or crosses them, the pieces simply stand close together: the new one hides only what is directly behind it, and nothing is moved, shortened or cleared to make room. Anything nearer to the camera than the ${productLabel}, such as a shelf or a plant at the edge of the photo, stays in front of it and hides part of it. `
       : `If a ${eraseLabel} already stands where the outline is, erase it completely, together with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. `) +
-      `Place the ${productLabel} exactly where the outline drawn over the first image shows. The RED outline is the rectangle its top surface fills, at its real height; the BLUE outline is the area of floor directly below it. The top touches all four sides of the red outline, its long side runs along the long sides of the outline, and its base stands centered inside the blue outline. Position, angle and size are measured and final: do not move, rotate, enlarge or shrink it.${baseText}${lengthText} The coloured lines are instructions only: none of them may be visible in the finished photo.`
+      `Place the ${productLabel} exactly where the outline drawn over the first image shows. ${areaGuide?.shaped ? `The RED outline is the exact edge of its top surface, at its real height and in its real shape, already drawn in this room's perspective: the edge of the top runs exactly along it all the way round, at the end nearest to the camera too. That end looks much larger than the far one; do not cut it short.` : `The RED outline is the rectangle its top surface fills, at its real height. The top touches all four sides of it.`} The BLUE outline is the area of floor directly below it. Its long side runs along the long sides of the outline, and its base stands centered inside the blue outline. Position, angle and size are measured and final: do not move, rotate, enlarge or shrink it.${baseText}${lengthText} The coloured lines are instructions only: none of them may be visible in the finished photo.`
     : `Replace the existing ${eraseLabel} in the room with the ${productLabel}. Erase the old ${eraseLabel} completely${sectionalClause} and place the ${productLabel} in the same spot — against the same wall, centered on the footprint the old ${eraseLabel} occupied. ORIENTATION: rotate it to match the old ${eraseLabel} exactly — its back flush and parallel to the wall behind it, squared to the room so it runs parallel to that wall and perpendicular to the side walls, aligned with the floorboards and the floor/wall lines. Do NOT angle or twist it out into the room.`;
   const sizeText = (guided: boolean) => guided ? "" : `${dimNote}${scaleNote}`;
   // Customers want to see the product itself, so nothing from the old furniture moves onto it.

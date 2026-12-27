@@ -29,7 +29,10 @@ export interface PlacementSpot {
 export interface Seam { runs: "across" | "along"; position: number }
 
 /** What the shop's photos show of a table. `base`: floor area of a central column, in percent of the top. */
-export interface TableDetails { seams: Seam[]; base: { length: number; width: number } | null }
+export interface TableDetails { seams: Seam[]; base: { length: number; width: number } | null; top?: TopShape | null }
+
+/** Outline of a table's top from above. `corner`: radius of the corners in percent of the width. */
+export interface TopShape { oval: boolean; corner: number }
 
 export interface Size { lengthCm: number; widthCm: number; heightCm: number }
 
@@ -37,9 +40,10 @@ export interface Size { lengthCm: number; widthCm: number; heightCm: number }
  * Corners in photo pixels, in the same order for both: around the tabletop / the floor.
  * `front`: which way a chair faces. `length`: which way a table's long side runs.
  * `seams`: joint lines in a table's top. `base`: floor area of its central column.
+ * `shape`: the real edge of a table's top, when it is more than a rectangle.
  * `tight`: at its real size the table doesn't fit in the free space; this is where it overlaps least.
  */
-export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point]; length?: [Point, Point]; seams?: Array<[Point, Point]>; base?: Point[]; tight?: boolean }
+export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point]; length?: [Point, Point]; seams?: Array<[Point, Point]>; base?: Point[]; shape?: Point[]; tight?: boolean }
 
 /** How far a chair is turned away from the camera: front, one side and depth are all visible. */
 const CHAIR_TURN_DEG = 35;
@@ -168,6 +172,16 @@ const OVERLAP = { added: 0.08, replaced: 0.1 };
 // How far a replacing table may move from where the old one stood, in cm.
 const NUDGE_CM = 80;
 
+/** The edge of a rounded or oval top in cm around its centre. */
+function topEdge({ lengthCm, widthCm }: Size, { oval, corner }: TopShape): Point[] {
+  const l = lengthCm / 2, w = widthCm / 2, r = Math.min((widthCm * corner) / 100, l, w);
+  return Array.from({ length: 96 }, (_, i) => {
+    const a = ((i + 0.5) / 96) * 2 * Math.PI, cos = Math.cos(a), sin = Math.sin(a);
+    return oval ? { x: l * cos, y: w * sin }
+      : { x: Math.sign(cos) * (l - r) + r * cos, y: Math.sign(sin) * (w - r) + r * sin };
+  });
+}
+
 /**
  * Returns the outline in the photo, or null when the measurements don't make sense. A table runs
  * parallel to the measured edge; a chair is turned a little away from the camera, towards the
@@ -241,6 +255,11 @@ export function computePlacement(
       });
       box.length = beside.sort((a, b) => Math.hypot(b[1].x - b[0].x, b[1].y - b[0].y) - Math.hypot(a[1].x - a[0].x, a[1].y - a[0].y))[0];
     }
+    if (kind === "table" && details?.top) {
+      const edge = topEdge(size, details.top).map((p) =>
+        cam.toPhoto({ x: c.x + ux * p.x - uy * p.y, y: c.y + uy * p.x + ux * p.y }, size.heightCm));
+      if (edge.every(isPointOrNull)) box.shape = edge;
+    }
     // Without a clear length, "across" and "along" mean nothing.
     if (kind === "table" && details && size.lengthCm >= size.widthCm * 1.1) {
       const onTop = (l: number, w: number) =>
@@ -253,8 +272,16 @@ export function computePlacement(
       }
       box.seams = details.seams.flatMap(({ runs, position }) => {
         const k = position / 100 - 0.5;
-        const [from, to] = [-0.5, 0.5].map((end) => runs === "across"
-          ? onTop(k * size.lengthCm, end * size.widthCm) : onTop(end * size.lengthCm, k * size.widthCm));
+        // On a rounded top a joint near the end is shorter.
+        const edge = details.top ? topEdge(size, details.top) : [];
+        const reach = (at: number, full: number, p: (q: Point) => number, q: (q: Point) => number) => edge.length
+          ? Math.max(...edge.map((e, i) => {
+            const f = edge[(i + 1) % edge.length], a = p(e) - at, b = p(f) - at;
+            return a * b <= 0 && a !== b ? Math.abs(q(e) + ((q(f) - q(e)) * a) / (a - b)) : 0;
+          })) : full / 2;
+        const at = k * (runs === "across" ? size.lengthCm : size.widthCm);
+        const half = runs === "across" ? reach(at, size.widthCm, (e) => e.x, (e) => e.y) : reach(at, size.lengthCm, (e) => e.y, (e) => e.x);
+        const [from, to] = [-half, half].map((end) => runs === "across" ? onTop(at, end) : onTop(end, at));
         return from && to ? [[from, to] as [Point, Point]] : [];
       });
     }
@@ -349,7 +376,7 @@ export function drawPlacementGuide(box: PlacementBox, imageW: number, imageH: nu
     ctx.closePath();
     ctx.stroke();
   };
-  outline(box.top, "#ff0000");
+  outline(box.shape ?? box.top, "#ff0000");
   outline(box.floor, "#0066ff");
   if (box.base) outline(box.base, "#00e5ff");
   if (box.front) {
