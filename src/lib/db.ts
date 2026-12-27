@@ -476,63 +476,16 @@ export async function getMerchantStats(merchantId: string): Promise<MerchantStat
   };
 }
 
-/** Grant Gen Points to a merchant — superadmin action */
+// Only the database can change points and plans; it checks that a superadmin is asking
+// (supabase/migrations/20261227_protect_shop_records.sql).
+
 export async function grantGenPoints(merchantId: string, amount: number, note: string): Promise<void> {
-  const { data: merchant, error: fetchErr } = await supabase
-    .from("merchants")
-    .select("gen_points_balance")
-    .eq("id", merchantId)
-    .single();
-  if (fetchErr) throw new Error(fetchErr.message);
-
-  const newBalance = ((merchant.gen_points_balance as number) ?? 0) + amount;
-  const { error: updateErr } = await supabase
-    .from("merchants")
-    .update({ gen_points_balance: newBalance })
-    .eq("id", merchantId);
-  if (updateErr) throw new Error(updateErr.message);
-
-  const { error: txErr } = await supabase.from("gen_point_transactions").insert({
-    merchant_id: merchantId,
-    amount,
-    type: "admin_grant",
-    note: note || null,
-  });
-  if (txErr) throw new Error(txErr.message);
+  const { error } = await supabase.rpc("admin_grant_points", { p_shop: merchantId, p_amount: amount, p_note: note });
+  if (error) throw new Error(error.message);
 }
 
-const TIER_DEFAULTS: Record<string, number> = {
-  free:  25,
-  tier1: 300,
-  tier2: 1000,
-  tier3: 0, // "Custom" — negotiated allocation, set manually via Grant points (not auto-granted)
-};
-
-/**
- * Change a merchant's subscription tier — superadmin action.
- * For free/tier1/tier2 the balance is reset to that tier's monthly allocation.
- * For tier3 ("Custom") the balance is left untouched — you negotiate the amount and
- * set it separately with "Grant points", so changing the tier never wipes it.
- */
+/** Free, Starter and Pro reset the balance to that plan's monthly points; "Custom" leaves it alone. */
 export async function setMerchantTier(merchantId: string, tier: string): Promise<void> {
-  const isCustom = tier === "tier3";
-  const update: Record<string, unknown> = { subscription_tier: tier };
-  if (!isCustom) update.gen_points_balance = TIER_DEFAULTS[tier] ?? 25;
-
-  const { error: updateErr } = await supabase
-    .from("merchants")
-    .update(update)
-    .eq("id", merchantId);
-  if (updateErr) throw new Error(updateErr.message);
-
-  // Only log a credit transaction when we actually changed the balance.
-  if (!isCustom) {
-    const { error: txErr } = await supabase.from("gen_point_transactions").insert({
-      merchant_id: merchantId,
-      amount:      TIER_DEFAULTS[tier] ?? 25,
-      type:        "subscription_credit",
-      note:        `Tier changed to ${tier}`,
-    });
-    if (txErr) throw new Error(txErr.message);
-  }
+  const { error } = await supabase.rpc("admin_set_tier", { p_shop: merchantId, p_tier: tier });
+  if (error) throw new Error(error.message);
 }

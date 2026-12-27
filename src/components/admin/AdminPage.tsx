@@ -62,6 +62,7 @@ export default function AdminPage() {
   const [grantLoading,          setGrantLoading]          = useState(false);
   const [grantDone,             setGrantDone]             = useState(false);
   const [tierChanging,          setTierChanging]          = useState(false);
+  const [statsError,            setStatsError]            = useState("");
 
   useEffect(() => {
     if (user && !activeMerchantId) setActiveMerchantId(user.id);
@@ -129,6 +130,7 @@ export default function AdminPage() {
     setSelectedMerchantStats(null);
     setStatsLoading(true);
     setGrantDone(false);
+    setStatsError("");
     try {
       const stats = await getMerchantStats(merchantId);
       setSelectedMerchantStats(stats);
@@ -144,6 +146,7 @@ export default function AdminPage() {
     const amount = parseInt(grantAmount, 10);
     if (!amount || amount < 1) return;
     setGrantLoading(true);
+    setStatsError("");
     try {
       await grantGenPoints(selectedMerchantId, amount, grantNote);
       setGrantDone(true);
@@ -155,13 +158,14 @@ export default function AdminPage() {
       ]);
       setSelectedMerchantStats(stats);
       setMerchants(all);
-    } catch (err) { console.error(err); }
+    } catch (err) { console.error(err); setStatsError(err instanceof Error ? err.message : String(err)); }
     finally { setGrantLoading(false); }
   };
 
   const handleTierChange = async (newTier: string) => {
     if (!selectedMerchantId) return;
     setTierChanging(true);
+    setStatsError("");
     try {
       await setMerchantTier(selectedMerchantId, newTier);
       const [stats, all] = await Promise.all([
@@ -170,7 +174,7 @@ export default function AdminPage() {
       ]);
       setSelectedMerchantStats(stats);
       setMerchants(all);
-    } catch (err) { console.error(err); }
+    } catch (err) { console.error(err); setStatsError(err instanceof Error ? err.message : String(err)); }
     finally { setTierChanging(false); }
   };
 
@@ -454,6 +458,8 @@ export default function AdminPage() {
                               )}
                             </button>
                           </div>
+
+                          {statsError && <p className="text-xs text-destructive">{statsError}</p>}
 
                           {/* Transaction log */}
                           {selectedMerchantStats.transactions.length > 0 && (
