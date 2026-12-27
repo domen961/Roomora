@@ -4,6 +4,29 @@ export const config = {
   api: { bodyParser: { sizeLimit: "1mb" } },
 };
 
+/** Deletes everything in a folder of the photo storage, also in the folders inside it. */
+async function deleteFolder(supabaseUrl: string, headers: Record<string, string>, folder: string): Promise<void> {
+  const PAGE = 1000;
+  const files: string[] = [], folders: string[] = [];
+  for (let offset = 0; ; offset += PAGE) {
+    const res = await fetch(`${supabaseUrl}/storage/v1/object/list/product-images`, {
+      method: "POST", headers, body: JSON.stringify({ prefix: `${folder}/`, limit: PAGE, offset }),
+    });
+    if (!res.ok) throw new Error(`list ${folder}: ${res.status}`);
+    const found = await res.json() as { name: string; id: string | null }[];
+    // Folders have no ID.
+    for (const { name, id } of found) (id ? files : folders).push(`${folder}/${name}`);
+    if (found.length < PAGE) break;
+  }
+  for (const inner of folders) await deleteFolder(supabaseUrl, headers, inner);
+  for (let i = 0; i < files.length; i += PAGE) {
+    const res = await fetch(`${supabaseUrl}/storage/v1/object/product-images`, {
+      method: "DELETE", headers, body: JSON.stringify({ prefixes: files.slice(i, i + PAGE) }),
+    });
+    if (!res.ok) throw new Error(`delete in ${folder}: ${res.status}`);
+  }
+}
+
 /**
  * POST with `Authorization: Bearer <Supabase access token>`
  * Deletes the signed-in user's own account. The account comes only from the
@@ -44,23 +67,8 @@ export default async function handler(req: any, res: any) {
     const merchantId = (await userRes.json() as { id?: string }).id;
     if (!merchantId) return res.status(401).json({ error: "Not signed in" });
 
-    // 1. List and delete all storage files for this merchant
-    const listRes = await fetch(
-      `${supabaseUrl}/storage/v1/object/list/product-images/${merchantId}`,
-      { method: "POST", headers, body: JSON.stringify({ limit: 1000, prefix: "" }) },
-    );
-    if (listRes.ok) {
-      const files = await listRes.json() as { name: string }[];
-      if (files?.length) {
-        await fetch(`${supabaseUrl}/storage/v1/object`, {
-          method: "DELETE",
-          headers,
-          body: JSON.stringify({
-            prefixes: files.map((f) => `product-images/${merchantId}/${f.name}`),
-          }),
-        });
-      }
-    }
+    // 1. Delete the shop's photos. When that fails the account stays, so it can be tried again.
+    await deleteFolder(supabaseUrl, headers, merchantId);
 
     // 2. Delete the auth user — cascades to merchants / products / variants
     const deleteRes = await fetch(

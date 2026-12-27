@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { shopMayRead } from "./_guard.js";
+import { superadminOnly } from "./_guard.js";
 
 // Verifies a furniture-replacement result. Pixel-diff can detect "nothing added" and
 // "identical to original", but it is blind to FUSION — the old furniture left in place
@@ -13,7 +13,7 @@ export const config = {
 
 export default async function handler(req: any, res: any) {
   if (req.method !== "POST") return res.status(405).end();
-  if (!(await shopMayRead(req, res))) return;
+  if (!(await superadminOnly(req, res, true))) return;
 
   const { originalDataUrl, resultDataUrl, targetLabel } = req.body as {
     originalDataUrl: string;

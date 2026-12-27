@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import Logo from "@/components/Logo";
 import { supabase } from "@/lib/supabase";
 
-type Mode = "login" | "register";
+type Mode = "login" | "register" | "forgot";
 
 export default function LoginPage() {
   const navigate  = useNavigate();
@@ -19,6 +19,7 @@ export default function LoginPage() {
   const [verifyBanner, setVerifyBanner] = useState(false);
   const [resending, setResending] = useState(false);
   const [resendSent, setResendSent] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,7 +28,13 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      if (mode === "register") {
+      if (mode === "forgot") {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: `${window.location.origin}/reset-password`,
+        });
+        if (error) throw error;
+        setResetSent(true);
+      } else if (mode === "register") {
         const { data, error } = await supabase.auth.signUp({ email, password });
         if (error) throw error;
         if (data.user) {
@@ -83,7 +90,7 @@ export default function LoginPage() {
     setResendSent(true);
   };
 
-  const switchMode = (m: Mode) => { setMode(m); setError(""); setVerifyBanner(false); setResendSent(false); };
+  const switchMode = (m: Mode) => { setMode(m); setError(""); setVerifyBanner(false); setResendSent(false); setResetSent(false); };
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-4">
@@ -91,7 +98,7 @@ export default function LoginPage() {
         <div className="flex flex-col items-center gap-3">
           <Logo className="h-10" />
           <p className="text-xs uppercase tracking-widest text-muted-foreground">
-            {mode === "login" ? "Sign in to your account" : "Create your account"}
+            {mode === "login" ? "Sign in to your account" : mode === "register" ? "Create your account" : "Reset your password"}
           </p>
         </div>
 
@@ -119,6 +126,20 @@ export default function LoginPage() {
           </div>
         )}
 
+        {/* Password reset confirmation — same wording whether or not the account exists */}
+        {resetSent && (
+          <div className="rounded-lg border border-primary/30 bg-primary/10 px-4 py-3 flex flex-col gap-2">
+            <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+              <Mail className="h-4 w-4 text-primary flex-shrink-0" />
+              Check your inbox
+            </div>
+            <p className="text-xs text-muted-foreground">
+              If <strong>{email}</strong> has a Furora account, we've sent it a link to choose a new password.
+            </p>
+          </div>
+        )}
+
+        {mode !== "forgot" && (<>
         {/* Google OAuth button */}
         <button
           onClick={handleGoogleSignIn}
@@ -146,7 +167,10 @@ export default function LoginPage() {
           <div className="flex-1 h-px bg-border" />
         </div>
 
+        </>)}
+
         {/* Email / password form */}
+        {!resetSent && (
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
           {mode === "register" && (
             <input
@@ -165,6 +189,7 @@ export default function LoginPage() {
             onChange={(e) => setEmail(e.target.value)}
             className="rounded-md border border-input bg-card px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
+          {mode !== "forgot" && (
           <input
             type="password"
             placeholder="Password"
@@ -174,15 +199,26 @@ export default function LoginPage() {
             onChange={(e) => setPassword(e.target.value)}
             className="rounded-md border border-input bg-card px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
+          )}
+          {mode === "login" && (
+            <button
+              type="button"
+              onClick={() => switchMode("forgot")}
+              className="text-xs text-muted-foreground hover:text-foreground underline w-fit self-end"
+            >
+              Forgot password?
+            </button>
+          )}
           {error && <p className="text-xs text-destructive">{error}</p>}
           <Button type="submit" disabled={loading} className="gap-2">
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {mode === "login" ? "Sign in" : "Create account"}
+            {mode === "login" ? "Sign in" : mode === "register" ? "Create account" : "Send reset link"}
           </Button>
         </form>
+        )}
 
         <p className="text-center text-xs text-muted-foreground">
-          {mode === "login" ? "Don't have an account?" : "Already have an account?"}{" "}
+          {mode === "login" ? "Don't have an account?" : mode === "register" ? "Already have an account?" : "Remembered it?"}{" "}
           <button
             onClick={() => switchMode(mode === "login" ? "register" : "login")}
             className="text-foreground underline hover:no-underline"

@@ -106,12 +106,19 @@ async function passes(res: any, check: () => Promise<unknown>): Promise<boolean>
 export const visitorMayRead = (req: any, res: any, what: "reading" | "auto" = "reading") =>
   passes(res, () => count([...rows(`visitor:${what}:${visitor(req)}`, PER_VISITOR[what]), ...app("reading")]));
 
-/** Only for signed-in shops: product import, scanning for variants, internal checks. */
+/** Only for signed-in shops: product import, scanning for variants. */
 export const shopMayRead = (req: any, res: any) =>
   passes(res, async () => count([...rows(`account:reading:${await account(req)}`, PER_ACCOUNT.reading), ...app("reading")]));
 
-/** Signed in, nothing counted. */
-export const signedIn = (req: any, res: any) => passes(res, () => account(req));
+/** Our own test tools. Not counted per account, but the AI ones do count for the whole app. */
+export const superadminOnly = (req: any, res: any, usesAi: boolean) => passes(res, async () => {
+  const { base, key } = setup(), id = await account(req);
+  const found = await fetch(`${base}/rest/v1/merchants?id=eq.${id}&is_superadmin=is.true&select=id`,
+    { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(6_000) });
+  if (!found.ok) throw new Error(`merchants ${found.status}`);
+  if (!(await found.json() as unknown[]).length) throw new Refused(403, "forbidden");
+  if (usesAi) await count(app("reading"));
+});
 
 export const isTicket = (t: unknown): t is string =>
   typeof t === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(t);
@@ -147,3 +154,5 @@ export async function refusePicture(req: any, ticket: unknown): Promise<{ status
 const quietly = (work: Promise<unknown>) => work.then(() => {}, (err) => console.error("guard:", err));
 export const returnPicture = (ticket: unknown) => isTicket(ticket) ? quietly(rpc("return_picture", { p_ticket: ticket })) : Promise.resolve();
 export const clearUsage = () => quietly(rpc("clear_usage"));
+/** Starter and Pro shops get their monthly points (supabase/migrations/20261227_monthly_points.sql). */
+export const renewPoints = () => quietly(rpc("renew_points"));

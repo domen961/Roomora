@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { claim, clearOld, collect, forget, holdResult, isJob } from "./_held.js";
-import { clearUsage, refusePicture, returnPicture } from "./_guard.js";
+import { clearUsage, refusePicture, renewPoints, returnPicture } from "./_guard.js";
 
 // Server proxy to OpenAI's image-edit endpoint. Takes the room photo + product
 // reference images (as data URLs) plus a prompt, forwards them as multipart to OpenAI, and
@@ -13,7 +13,8 @@ import { clearUsage, refusePicture, returnPicture } from "./_guard.js";
 // With a `job` ID the answer is also held for a few minutes, for a phone that lost its connection:
 //   { job, action: "collect" } → the held answer (X-Picture: held), 202 still working, 404 unknown
 //   { job, action: "forget" }  → deletes it
-// GET (a daily task, see vercel.json) deletes everything that was never collected.
+// GET (a daily task, see vercel.json) deletes everything that was never collected,
+// clears old counters and renews the monthly points.
 
 export const config = {
   api: { bodyParser: { sizeLimit: "20mb" }, responseLimit: false },
@@ -40,7 +41,7 @@ function dataUrlToBlob(dataUrl: string): { blob: Blob; ext: string } | null {
 }
 
 export default async function handler(req: any, res: any) {
-  if (req.method === "GET") { await Promise.all([clearOld(), clearUsage()]); return res.status(204).end(); }
+  if (req.method === "GET") { await Promise.all([clearOld(), clearUsage(), renewPoints()]); return res.status(204).end(); }
   if (req.method !== "POST") return res.status(405).end();
   { const _o=String(req.headers.origin||req.headers.referer||""); let _h=""; try{_h=new URL(_o).host.toLowerCase();}catch{} if(!_h||_h!==String(req.headers.host||"").toLowerCase()){res.status(403).json({error:"forbidden"});return;} }
 
