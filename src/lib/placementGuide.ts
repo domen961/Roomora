@@ -163,8 +163,8 @@ const inPolygon = (p: Point, polygon: Point[]) => {
 };
 
 // Share of the table that may stick out of the free floor: outlines are read a few cm off, and
-// many tables have rounded corners. More for a replaced table, which stood among its chairs before.
-const OVERLAP = { added: 0.08, replaced: 0.2 };
+// many tables have rounded corners. Slightly more for a replaced table, which stood close to things before.
+const OVERLAP = { added: 0.08, replaced: 0.1 };
 // How far a replacing table may move from where the old one stood, in cm.
 const NUDGE_CM = 80;
 
@@ -317,7 +317,7 @@ export function computePlacement(
           // Not overlapping matters most, then some room to walk around it, then staying near the spot.
           const cost = Math.max(0, over - 0.02) * 2000 + away * 0.4 + (d === way ? 0 : 40);
           if (cost >= bestCost) continue;
-          const total = cost + blocked(c, d, 25) * 120;
+          const total = cost + blocked(c, d, 30) * 300;
           if (total >= bestCost) continue;
           const box = boxOn(c, d);
           if (!within(box, 4)) continue;
