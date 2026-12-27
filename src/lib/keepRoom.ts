@@ -177,13 +177,24 @@ function patternChanged(a: Pixels, b: Pixels): Uint8Array {
 
 const CHANGED = 24;   // clearly different
 const TINTED  = 13;   // soft edge of a shadow, only next to something clearly different
+const FAINT   = 8;    // hardly visible, only where the old furniture was
+
+const within = (outline: Array<{ x: number; y: number }>, x: number, y: number) => {
+  let inside = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const a = outline[i], b = outline[j];
+    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+};
 
 /**
  * Finds the area that belongs to the furniture. Both pictures must have the same size; about
  * 768 px wide is enough. Null when nothing, or nearly everything, changed. `ownColour`: the
- * furniture's colour is set separately, so inside only the brightness is matched.
+ * furniture's colour is set separately, so inside only the brightness is matched. `gone`: where the
+ * old furniture was, as shares of the picture.
  */
-export function findFurniture(original: Pixels, generated: Pixels, ownColour = false): RoomMask | null {
+export function findFurniture(original: Pixels, generated: Pixels, ownColour = false, gone?: Array<{ x: number; y: number }>): RoomMask | null {
   const { width: w, height: h } = original, n = w * h;
 
   // Colours first: what looks changed depends on the overall tint, and the other way round.
@@ -239,6 +250,14 @@ export function findFurniture(original: Pixels, generated: Pixels, ownColour = f
     return d > TINTED ? 1 : 0;
   }), w, h, 3, true);
   mine = Uint8Array.from(mine, (m, i) => (m || scraps[i] ? 1 : 0));
+
+  // The old furniture must not come back. Where it had nearly the colour of what is behind it, such
+  // as a cream table before a cream wall, the comparison above took its edges for unchanged.
+  if (gone && gone.length > 2) {
+    const left = Uint8Array.from(mine, (m, i) => (m || (diff[i] > FAINT && within(gone, ((i % w) + 0.5) / w, (Math.floor(i / w) + 0.5) / h)) ? 1 : 0));
+    const shut = spread(spread(left, w, h, 4, true), w, h, 4, false);
+    mine = fillHoles(Uint8Array.from(left, (l, i) => (l || shut[i] ? 1 : 0)), w, h, 0.02);
+  }
 
   let count = 0;
   for (let i = 0; i < n; i++) count += mine[i];
@@ -330,12 +349,13 @@ function furnitureShift(room: Pixels, picture: Pixels, mask: RoomMask, product: 
  */
 export function keepRoom(
   original: HTMLImageElement, generated: HTMLImageElement, product?: ProductInPlace, widest = Infinity,
+  gone?: Array<{ x: number; y: number }>,
 ): HTMLCanvasElement | null {
   // The photo's exact proportions; the generated picture can be off by a few pixels.
   const W = Math.min(generated.width, widest), H = Math.round((W * original.height) / original.width);
   const w = Math.min(WORK_WIDTH, W), h = Math.round((w * H) / W);
   const room = readPixels(original, w, h), picture = readPixels(generated, w, h);
-  const mask = findFurniture(room, picture, !!product);
+  const mask = findFurniture(room, picture, !!product, gone);
   if (!mask) return null;
   const shift = product ? furnitureShift(room, picture, mask, product) : null;
 

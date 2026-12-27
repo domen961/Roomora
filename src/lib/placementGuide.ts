@@ -10,6 +10,9 @@
 
 export interface Point { x: number; y: number }
 
+/** `seen`: false where the edge is hidden and its line was continued behind something. */
+export type OutlinePoint = Point & { seen?: boolean };
+
 /** Answer from /api/claude-place. All positions are pixels of the photo that was sent. */
 export interface PlacementSpot {
   floor_visible: boolean;
@@ -19,7 +22,7 @@ export interface PlacementSpot {
   refs: Array<{ name: string; height_cm: number; base: Point; top: Point }>;
   /** Tables only: what the edge was read from, and the outline of the old table's top. */
   edge_from?: "table_feet" | "table_top" | "room";
-  old_top?: Point[];
+  old_top?: OutlinePoint[];
   old_top_height_cm?: number;
   /** Tables only: outline of the floor where nothing stands in the way. */
   free_floor?: Point[];
@@ -45,7 +48,7 @@ export interface Size { lengthCm: number; widthCm: number; heightCm: number }
  * `stripes`: lines along the length of the top, for the direction of the wood grain.
  * `tight`: at its real size the table doesn't fit in the free space; this is where it overlaps least.
  */
-export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point]; length?: [Point, Point]; seams?: Array<[Point, Point]>; base?: Point[]; shape?: Point[]; solid?: (look: ProductLook) => Slice[]; stripes?: Array<[Point, Point]>; tight?: boolean }
+export interface PlacementBox { top: Point[]; floor: Point[]; front?: [Point, Point]; length?: [Point, Point]; seams?: Array<[Point, Point]>; base?: Point[]; shape?: Point[]; gone?: Point[]; solid?: (look: ProductLook) => Slice[]; stripes?: Array<[Point, Point]>; tight?: boolean }
 /** Measured in the product's main photo. */
 export interface ProductLook { colour: [number, number, number]; profile: number[]; edge: number[] }
 /** Depth between the measurements in `edge`, as part of the table's height. */
@@ -95,45 +98,159 @@ function lens(imageW: number, imageH: number, camera: Camera) {
 
 const isPoint = (p: Point | undefined): p is Point => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
 
+const usableRefs = (refs: PlacementSpot["refs"], imageH: number) => refs.filter((r) =>
+  isPoint(r.base) && isPoint(r.top) && r.height_cm >= 20 && r.height_cm <= 260 &&
+  r.base.y - r.top.y > imageH * 0.03);
+
+/** How unlikely a camera position is: compared with what is usual, and with the known heights. */
+function cameraCost(refs: PlacementSpot["refs"], imageW: number, imageH: number, { tiltDeg, heightCm }: Camera): number {
+  const cam = lens(imageW, imageH, { tiltDeg, heightCm });
+  let cost = ((tiltDeg - USUAL.tiltDeg) / USUAL.tiltSpread) ** 2 + ((heightCm - USUAL.heightCm) / USUAL.heightSpread) ** 2;
+  for (const r of refs) {
+    const seen = cam.heightOf(r.base, r.top);
+    // 10% off counts as one step; the cap stops a single bad reference from deciding.
+    cost += seen && seen > 1 ? Math.min((Math.log(seen / r.height_cm) / 0.1) ** 2, 16) : 16;
+  }
+  return cost;
+}
+
 /** Finds the camera tilt and height that best explain the known heights. Null without any. */
 export function findCamera(refs: PlacementSpot["refs"], imageW: number, imageH: number): Camera | null {
-  const usable = refs.filter((r) =>
-    isPoint(r.base) && isPoint(r.top) && r.height_cm >= 20 && r.height_cm <= 260 &&
-    r.base.y - r.top.y > imageH * 0.03);
+  const usable = usableRefs(refs, imageH);
   if (!usable.length) return null;
   let best: Camera | null = null, bestCost = Infinity;
   for (let tiltDeg = 0; tiltDeg <= 55; tiltDeg += 0.5) {
     for (let heightCm = 110; heightCm <= 200; heightCm += 2) {
-      const cam = lens(imageW, imageH, { tiltDeg, heightCm });
-      let cost = ((tiltDeg - USUAL.tiltDeg) / USUAL.tiltSpread) ** 2 + ((heightCm - USUAL.heightCm) / USUAL.heightSpread) ** 2;
-      for (const r of usable) {
-        const seen = cam.heightOf(r.base, r.top);
-        // 10% off counts as one step; the cap stops a single bad reference from deciding.
-        cost += seen && seen > 1 ? Math.min((Math.log(seen / r.height_cm) / 0.1) ** 2, 16) : 16;
-      }
+      const cost = cameraCost(usable, imageW, imageH, { tiltDeg, heightCm });
       if (cost < bestCost) { bestCost = cost; best = { tiltDeg, heightCm }; }
     }
   }
   return best;
 }
 
+/** The old table as it stands in the room. `along`: direction of its long side on the floor (unit vector). */
+export interface OldTable { camera: Camera; centre: Point; along: Point; long: number; short: number }
+
+// How far the search first moves: tilt, camera height, centre x and y, direction, length, width.
+const FIRST_STEP = [4, 10, 15, 15, 0.2, 20, 15];
+
+/** Widths of a dining table and of a coffee table in cm: least, most common, most. */
+const USUAL_WIDTH = { dining: [75, 88, 130], coffee: [45, 55, 90] };
+
 /**
- * Direction of the long side (unit vector) and centre of the old table on the floor, measured from
- * the outline of its top. A side that runs away from the camera looks short in the photo, so this
- * can't be judged by eye. Null when the top is about as long as wide, or the size is impossible.
+ * Finds the table AND the camera position that together explain the outline of the old table's top.
+ *
+ * Judged on its own, a slightly wrong camera angle makes a rectangle look crooked, and a corner
+ * guessed behind a box turns the whole table. So this looks for a real top (rectangular, rounded
+ * or oval) that looks like the outline in the photo; points that fit no such table hardly count.
  */
-export function measureTop(m: PlacementSpot, imageW: number, imageH: number, camera: Camera): { along: Point; centre: Point; short: number } | null {
-  const high = m.old_top_height_cm ?? 0, outline = (m.old_top ?? []).filter(isPoint);
-  if (outline.length < 6 || high < 30 || high > 115 || camera.heightCm <= high + 20) return null;
-  const cam = lens(imageW, imageH, { ...camera, heightCm: camera.heightCm - high });   // the top's own level
-  const flat = outline.map(cam.toFloor);
+export function fitOldTable(m: PlacementSpot, imageW: number, imageH: number, start: Camera): OldTable | null {
+  const high = m.old_top_height_cm ?? 0, outline: OutlinePoint[] = (m.old_top ?? []).filter((p) => isPoint(p));
+  if (outline.length < 6 || high < 30 || high > 115) return null;
+  const refs = usableRefs(m.refs ?? [], imageH), sigma = Math.max(imageW, imageH) * 0.005;
+  const [least, common, most] = high >= 68 ? USUAL_WIDTH.dining : USUAL_WIDTH.coffee;
+  const shapes: TopShape[] = [{ oval: false, corner: 0 }, { oval: false, corner: 25 }, { oval: false, corner: 50 }, { oval: true, corner: 0 }];
+
+  const toLine = (p: Point, a: Point, b: Point) => {
+    const dx = b.x - a.x, dy = b.y - a.y, n = dx * dx + dy * dy;
+    const t = n ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / n)) : 0;
+    return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+  };
+  const toOutline = (p: Point, edge: Point[]) => Math.min(...edge.map((a, i) => toLine(p, a, edge[(i + 1) % edge.length])));
+
+  // The long side as it was read directly. It matters for a nearly round top, whose outline hardly shows a direction.
+  const side = m.edge_from !== "room" && isPoint(m.edge_start) && isPoint(m.edge_end) ? [m.edge_start, m.edge_end] : null;
+
+  type Values = number[];   // tilt, camera height, centre x, centre y, direction, length, width
+  const costOf = (shape: TopShape) => ([tiltDeg, heightCm, x, y, turn, l, w]: Values) => {
+    if (tiltDeg < 0 || tiltDeg > 60 || heightCm < high + 20 || heightCm > 210 || l < 30 || w < 30) return Infinity;
+    const cam = lens(imageW, imageH, { tiltDeg, heightCm }), cos = Math.cos(turn), sin = Math.sin(turn);
+    const edge: Point[] = [];
+    for (const p of topEdge({ lengthCm: l, widthCm: w, heightCm: high }, shape, 32)) {
+      const q = cam.toPhoto({ x: x + cos * p.x - sin * p.y, y: y + sin * p.x + cos * p.y }, high);
+      if (!q) return Infinity;
+      edge.push(q);
+    }
+    const short = Math.min(l, w), long = Math.max(l, w), off = short < least ? least - short : Math.max(0, short - most);
+    let cost = cameraCost(refs, imageW, imageH, { tiltDeg, heightCm }) + (off / 8) ** 2 + (Math.log(short / common) / 0.25) ** 2 + (Math.max(0, long - 260) / 30) ** 2;
+    // The further the camera looks down, the more upright things lean outwards towards the top.
+    for (const r of refs) {
+      const foot = cam.toFloor(r.base), top = foot && cam.toPhoto(foot, r.height_cm);
+      if (top) cost += Math.min(((top.x - r.top.x) / (2 * sigma)) ** 2, 4);
+    }
+    if (side) {
+      const [a, b] = side.map(cam.toFloor);
+      if (a && b && Math.hypot(b.x - a.x, b.y - a.y) >= 15) {
+        const apart = Math.atan2(b.y - a.y, b.x - a.x) - turn - (l >= w ? 0 : Math.PI / 2);
+        // About as long as wide: either side will do.
+        const off = long < short * 1.15 ? Math.asin(Math.sin(2 * apart)) / 2 : Math.asin(Math.min(1, Math.abs(Math.sin(apart))));
+        cost += Math.min((off / 0.12) ** 2, 20);
+      }
+    }
+    // Both ways round: the outline has to lie on the table's edge, and the table has to fill the outline.
+    for (const p of outline) cost += (p.seen === false ? 0.2 : 1.5) * Math.log(1 + (toOutline(p, edge) / sigma) ** 2);
+    for (const q of edge) cost += (8 / edge.length) * Math.log(1 + (toOutline(q, outline) / sigma) ** 2);
+    return cost;
+  };
+
+  const tries: Array<{ at: Values; cost: number; shape: TopShape }> = [];
+  for (const tilt of [start.tiltDeg - 5, start.tiltDeg, start.tiltDeg + 7, start.tiltDeg + 14]) {
+    const camera = { tiltDeg: Math.max(2, tilt), heightCm: Math.max(start.heightCm, high + 40) };
+    const rough = spreadOf(outline.map(lens(imageW, imageH, { ...camera, heightCm: camera.heightCm - high }).toFloor));
+    if (!rough) continue;
+    const turns = [rough.turn], [a, b] = side ? side.map(lens(imageW, imageH, camera).toFloor) : [];
+    if (a && b && Math.abs(Math.sin(Math.atan2(b.y - a.y, b.x - a.x) - rough.turn)) > 0.25) turns.push(Math.atan2(b.y - a.y, b.x - a.x));
+    for (const shape of shapes) {
+      for (const turn of turns) {
+        const from = [camera.tiltDeg, camera.heightCm, rough.centre.x, rough.centre.y, turn, rough.long, rough.short];
+        tries.push({ ...minimise(costOf(shape), from, FIRST_STEP, 1, 120), shape });
+      }
+    }
+  }
+  // Only the most promising ones are worked out exactly; this has to be quick on a phone.
+  const best = tries.sort((a, b) => a.cost - b.cost).slice(0, 3)
+    .map((t) => minimise(costOf(t.shape), t.at, FIRST_STEP, 3, 250)).sort((a, b) => a.cost - b.cost)[0];
+  if (!best || !Number.isFinite(best.cost)) return null;
+  const [tiltDeg, heightCm, x, y, angle, l, w] = best.at;
+  if (Math.min(l, w) < 35 || Math.max(l, w) > 450) return null;
+  const camera = { tiltDeg, heightCm };
+  let lengthwise = l >= w;
+  // About as long as wide: the outline can't tell which side is the long one, so the side that was read decides.
+  const [a, b] = side && Math.max(l, w) < Math.min(l, w) * 1.15 ? side.map(lens(imageW, imageH, camera).toFloor) : [];
+  if (a && b) lengthwise = Math.abs(Math.cos(Math.atan2(b.y - a.y, b.x - a.x) - angle)) >= Math.SQRT1_2;
+  const turn = lengthwise ? angle : angle + Math.PI / 2;
+  return { camera, centre: { x, y }, along: { x: Math.cos(turn), y: Math.sin(turn) }, long: lengthwise ? l : w, short: lengthwise ? w : l };
+}
+
+/** Where the old table's top and the frame below it are in the photo: nothing of them may stay. */
+function oldTableArea(old: OldTable, high: number, imageW: number, imageH: number): Point[] {
+  const cam = lens(imageW, imageH, old.camera), points: Point[] = [];
+  for (const z of [high + 2, high - 20]) for (const i of [-1, 1]) for (const j of [-1, 1]) {
+    const u = i * (old.long / 2 + 3), v = j * (old.short / 2 + 3);
+    const p = cam.toPhoto({ x: old.centre.x + u * old.along.x - v * old.along.y, y: old.centre.y + u * old.along.y + v * old.along.x }, z);
+    if (p) points.push(p);
+  }
+  // The outline around all of them.
+  points.sort((a, b) => a.x - b.x || a.y - b.y);
+  const half = (list: Point[]) => {
+    const out: Point[] = [];
+    for (const p of list) {
+      while (out.length > 1 && (out[out.length - 1].x - out[out.length - 2].x) * (p.y - out[out.length - 2].y) <= (out[out.length - 1].y - out[out.length - 2].y) * (p.x - out[out.length - 2].x)) out.pop();
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return [...half(points), ...half([...points].reverse())];
+}
+
+/** Rough centre, size and direction of an area, from how it is spread out. */
+function spreadOf(flat: Array<Point | null>): { centre: Point; turn: number; long: number; short: number } | null {
   if (!flat.every(isPointOrNull)) return null;
-  // How the whole area is spread out, not its outermost points: a few inexact ones hardly matter.
-  const o = flat[0]!;
+  const o = flat[0];
   let area = 0, sx = 0, sy = 0, xx = 0, yy = 0, xy = 0;
   flat.forEach((p, i) => {
-    const q = flat[(i + 1) % flat.length]!;
-    const ax = p!.x - o.x, ay = p!.y - o.y, bx = q.x - o.x, by = q.y - o.y, c = ax * by - bx * ay;
+    const q = flat[(i + 1) % flat.length];
+    const ax = p.x - o.x, ay = p.y - o.y, bx = q.x - o.x, by = q.y - o.y, c = ax * by - bx * ay;
     area += c / 2;
     sx += (c * (ax + bx)) / 6;
     sy += (c * (ay + by)) / 6;
@@ -144,24 +261,42 @@ export function measureTop(m: PlacementSpot, imageW: number, imageH: number, cam
   if (Math.abs(area) < 1000) return null;
   const cx = sx / area, cy = sy / area;
   const vx = xx / area - cx * cx, vy = yy / area - cy * cy, vxy = xy / area - cx * cy;
-  const mean = (vx + vy) / 2, spread = Math.hypot((vx - vy) / 2, vxy), turn = Math.atan2(2 * vxy, vx - vy) / 2;
+  const mean = (vx + vy) / 2, spread = Math.hypot((vx - vy) / 2, vxy);
   // The factor lies between that of a rectangle (3.46) and an ellipse (4).
-  const long = 3.7 * Math.sqrt(mean + spread), short = 3.7 * Math.sqrt(Math.max(0, mean - spread));
-  if (!(long >= short * 1.15 && short >= 35 && long <= 450)) return null;
-  return { along: { x: Math.cos(turn), y: Math.sin(turn) }, centre: { x: o.x + cx, y: o.y + cy }, short };
+  return {
+    centre: { x: o.x + cx, y: o.y + cy }, turn: Math.atan2(2 * vxy, vx - vy) / 2,
+    long: 3.7 * Math.sqrt(mean + spread), short: 3.7 * Math.sqrt(Math.max(1, mean - spread)),
+  };
 }
 
-/** Usual widths of a dining table and of a coffee table in cm; a tablecloth is easily traced a little too wide. */
-const USUAL_WIDTH = { dining: [75, 130], coffee: [45, 90] };
-
-/**
- * Corrects the camera height when it makes the old table impossibly wide or narrow, because the new
- * one would then come out too small or too large. Only the scale changes, not the direction.
- */
-function fitToTop(camera: Camera, short: number, high: number): Camera {
-  const [least, most] = high >= 68 ? USUAL_WIDTH.dining : USUAL_WIDTH.coffee;
-  const scale = Math.min(most, Math.max(least, short)) / short;
-  return { ...camera, heightCm: Math.min(200, high + (camera.heightCm - high) * scale) };
+/** Nelder–Mead: walks downhill from `start` without needing derivatives. */
+function minimise(costOf: (v: number[]) => number, start: number[], step: number[], rounds: number, steps: number): { at: number[]; cost: number } {
+  let found = { at: start, cost: costOf(start) };
+  // Starting again from the result gets it out of places where it stopped too early.
+  for (let round = 0; round < rounds; round++) {
+    const from = found.at;
+    const corners = [found, ...from.map((_, k) => {
+      const at = from.map((v, i) => (i === k ? v + step[i] / (round + 1) : v));
+      return { at, cost: costOf(at) };
+    })];
+    for (let n = 0; n < steps; n++) {
+      corners.sort((a, b) => a.cost - b.cost);
+      const worst = corners[corners.length - 1];
+      if (worst.cost - corners[0].cost < 1e-4) break;
+      const middle = from.map((_, i) => corners.slice(0, -1).reduce((sum, c) => sum + c.at[i], 0) / from.length);
+      const go = (k: number) => { const at = middle.map((v, i) => v + (worst.at[i] - v) * k); return { at, cost: costOf(at) }; };
+      let next = go(-1);
+      if (next.cost < corners[0].cost) { const far = go(-2); if (far.cost < next.cost) next = far; }
+      else if (next.cost >= corners[corners.length - 2].cost) next = go(next.cost < worst.cost ? -0.5 : 0.5);
+      if (next.cost < worst.cost) corners[corners.length - 1] = next;
+      else for (let c = 1; c < corners.length; c++) {
+        const at = corners[c].at.map((v, i) => (v + corners[0].at[i]) / 2);
+        corners[c] = { at, cost: costOf(at) };
+      }
+    }
+    found = corners.reduce((a, b) => (b.cost < a.cost ? b : a));
+  }
+  return found;
 }
 
 const inPolygon = (p: Point, polygon: Point[]) => {
@@ -180,10 +315,10 @@ const OVERLAP = { added: 0.08, replaced: 0.1 };
 const NUDGE_CM = 80;
 
 /** The edge of a rounded or oval top in cm around its centre. */
-function topEdge({ lengthCm, widthCm }: Size, { oval, corner }: TopShape): Point[] {
+function topEdge({ lengthCm, widthCm }: Size, { oval, corner }: TopShape, points = 96): Point[] {
   const l = lengthCm / 2, w = widthCm / 2, r = Math.min((widthCm * corner) / 100, l, w);
-  return Array.from({ length: 96 }, (_, i) => {
-    const a = ((i + 0.5) / 96) * 2 * Math.PI, cos = Math.cos(a), sin = Math.sin(a);
+  return Array.from({ length: points }, (_, i) => {
+    const a = ((i + 0.5) / points) * 2 * Math.PI, cos = Math.cos(a), sin = Math.sin(a);
     return oval ? { x: l * cos, y: w * sin }
       : { x: Math.sign(cos) * (l - r) + r * cos, y: Math.sign(sin) * (w - r) + r * sin };
   });
@@ -202,16 +337,12 @@ export function computePlacement(
   let camera = findCamera(m.refs ?? [], imageW, imageH);
   if (!camera) return null;
 
-  let measured = kind === "table" ? measureTop(m, imageW, imageH, camera) : null;
-  if (measured) {
-    camera = fitToTop(camera, measured.short, m.old_top_height_cm!);
-    measured = measureTop(m, imageW, imageH, camera) ?? measured;
-  }
-  // Feet that can be seen show best how the old table stands; its top then only served for the scale.
-  if (m.edge_from === "table_feet") measured = null;
+  const old = kind === "table" ? fitOldTable(m, imageW, imageH, camera) : null;
+  if (old) camera = old.camera;
   if (camera.heightCm <= size.heightCm + 20) return null;
   const cam = lens(imageW, imageH, camera);
-  const spot = (measured && cam.toPhoto(measured.centre, 0)) ?? m.spot;
+  const spot = (old && cam.toPhoto(old.centre, 0)) ?? m.spot;
+  const gone = old ? oldTableArea(old, m.old_top_height_cm!, imageW, imageH) : null;
 
   /** Direction of the long side on the floor (chair: side to side, with its front at +width). */
   let along: (c: Point) => Point;
@@ -222,16 +353,14 @@ export function computePlacement(
       const fx = tx * Math.cos(turn) - ty * Math.sin(turn), fy = tx * Math.sin(turn) + ty * Math.cos(turn);
       return { x: fy, y: -fx };
     };
-  } else if (measured) {
-    const direction = measured.along;
-    along = () => direction;
   } else {
-    if (!isPoint(m.edge_start) || !isPoint(m.edge_end)) return null;
-    const a = cam.toFloor(m.edge_start), b = cam.toFloor(m.edge_end);
-    if (!a || !b) return null;
-    const span = Math.hypot(b.x - a.x, b.y - a.y);
-    if (span < 15) return null;
-    along = () => ({ x: (b.x - a.x) / span, y: (b.y - a.y) / span });
+    const a = isPoint(m.edge_start) ? cam.toFloor(m.edge_start) : null, b = isPoint(m.edge_end) ? cam.toFloor(m.edge_end) : null;
+    const span = a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
+    const edge = a && b && span >= 15 ? { x: (b.x - a.x) / span, y: (b.y - a.y) / span } : null;
+    // The new table stands exactly the way the old one did.
+    const direction = old?.along ?? edge;
+    if (!direction) return null;
+    along = () => direction;
   }
 
   const inside = (p: Point) => p.x >= 0 && p.x <= imageW && p.y >= 0 && p.y <= imageH;
@@ -248,6 +377,7 @@ export function computePlacement(
     const floor = corners.map((p) => cam.toPhoto(p, 0));
     if (![...top, ...floor].every(isPointOrNull)) return null;
     const box: PlacementBox = { top: top as Point[], floor: floor as Point[] };
+    if (gone) box.gone = gone;
     if (kind === "chair") {
       const ahead = (cm: number) => cam.toPhoto({ x: c.x - uy * cm, y: c.y + ux * cm }, 0);
       const from = ahead(size.widthCm / 2), to = ahead(size.widthCm / 2 + 35);
@@ -350,6 +480,13 @@ export function computePlacement(
     const replaces = (m.old_top?.length ?? 0) >= 3;
     const way = along(start), turned = { x: -way.y, y: way.x };
 
+    /** Where the old table stood is free by definition. */
+    const underOld = (p: Point) => {
+      if (!old) return false;
+      const x = p.x - old.centre.x, y = p.y - old.centre.y;
+      return Math.abs(x * old.along.x + y * old.along.y) <= old.long / 2 + 5 && Math.abs(y * old.along.x - x * old.along.y) <= old.short / 2 + 5;
+    };
+
     /** Share of the table, made `extra` cm larger all round, that would stand on or over something. */
     const blocked = (c: Point, d: Point, extra: number) => {
       const l = size.lengthCm / 2 + extra, w = size.widthCm / 2 + extra;
@@ -359,11 +496,13 @@ export function computePlacement(
         const seen = cam.toPhoto(p, 0);
         all++;
         // Nobody knows what stands outside the photo.
-        if (seen && inside(seen) && !inPolygon(p, area)) hit++;
+        if (seen && inside(seen) && !inPolygon(p, area) && !underOld(p)) hit++;
       }
       return hit / all;
     };
-    const within = (box: PlacementBox | null, corners: number): box is PlacementBox => !!box && box.top.filter(inside).length >= corners;
+    // A rounded top may fit in the photo although the corners of the rectangle around it don't.
+    const within = (box: PlacementBox | null, corners: number): box is PlacementBox =>
+      !!box && ((!!box.shape && box.shape.every(inside)) || box.top.filter(inside).length >= corners);
     const most = replaces ? OVERLAP.replaced : OVERLAP.added;
 
     // The place of the old table is the best one, as long as the new one fits there.

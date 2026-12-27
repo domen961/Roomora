@@ -374,7 +374,7 @@ async function closedPhotosOnly(photos: string[]): Promise<ClosedPhotos> {
 }
 
 /** The drawn box, and the part of the photo it covers. `adds`: nothing in the room is replaced. `tight`: it doesn't fit. */
-interface Guide { adds: boolean; tight: boolean; markup: string; area: Omit<ProductInPlace, "photo">; lengthArrow: boolean; seamCount: number; seamsAcross: boolean; base: boolean; shaped: boolean; solid: ((look: ProductLook) => string | null) | null }
+interface Guide { gone?: Array<{ x: number; y: number }>; adds: boolean; tight: boolean; markup: string; area: Omit<ProductInPlace, "photo">; lengthArrow: boolean; seamCount: number; seamsAcross: boolean; base: boolean; shaped: boolean; solid: ((look: ProductLook) => string | null) | null }
 
 /** Draws where the furniture goes, or returns null when the room couldn't be measured well enough. */
 async function buildGuide(
@@ -396,6 +396,7 @@ async function buildGuide(
     return {
       // The old table has no outline when there is none, or when the edge of the photo cuts it off.
       adds: kind === "table" && (spot.old_top?.length ?? 0) < 3,
+      gone: box.gone?.map((p) => ({ x: p.x / room.width, y: p.y / room.height })),
       tight: !!box.tight,
       markup: drawPlacementGuide(box, room.width, room.height),
       area: { left: l0 - dx, right: r0 + dx, top: t0 - dy, bottom: b0 + dy },
@@ -1054,7 +1055,7 @@ export async function placeInRoom(
     `The SECOND image is the same room before the stand-in was drawn. Use it to see what the drawing covers. ` +
     (adds(true)
       ? `Nothing in this room is removed or replaced: every other piece of furniture stays exactly where it is with everything on it. Anything nearer to the camera than the ${productLabel}, such as a shelf or a plant at the edge of the photo, stays in front of it and hides part of it. `
-      : `The ${eraseLabel} that stands in the same place there is replaced: remove it completely with everything on it, and restore the floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. `) +
+      : `The ${eraseLabel} that stands in the same place there is replaced: remove it completely with everything on it, also every part that sticks out beside, behind or below the drawing (corners and edges of its top, drawers, frame, legs), and restore the wall, floor and furniture behind it. A ${eraseLabel} standing elsewhere, or cut off by the edge of the photo, stays untouched with everything on it. `) +
     `GRAIN: the faint parallel stripes on the drawn top only show which way its LENGTH runs, from one rounded or short end to the other; they are not lines of the design. Wood grain is fixed to the table and turns with it: grain that runs along the length in the reference photo(s) runs parallel to these stripes here, whatever direction it has on the page there. A top without grain, such as stone or glass, gets none. ` +
     (seamCount ? `JOINTS: the ${seamCount === 1 ? "dark line" : `${seamCount} dark lines`} across the drawn top ${seamCount === 1 ? "is the place of its one real joint" : "are the places of its real joints"}. The finished top has exactly ${seamCount === 1 ? "that one" : "those"} and no other line, above all none along its length.` : `The top has no joint lines.`);
   const positionText = (guided: boolean) => guided && drawnIn ? solidText : isChair ? chairText(guided) : guided && isSofa ? sofaText : guided
@@ -1128,11 +1129,11 @@ export async function placeInRoom(
   const product = isChair && areaGuide && productResized[0]
     ? { photo: await loadImage(productResized[0]), ...areaGuide.area } : undefined;
   let raw = await render();
-  let restored = await restoreRoom(raw, origImg, product);
+  let restored = await restoreRoom(raw, origImg, product, areaGuide?.gone);
   if (!restored) {
     console.warn(`[Vistoom] no new furniture found in the picture — retrying once`);
     raw = await render().catch(() => raw);
-    restored = await restoreRoom(raw, origImg, product);
+    restored = await restoreRoom(raw, origImg, product, areaGuide?.gone);
   }
 
   // Keep the rendered resolution even when the uploaded photo was smaller.
@@ -1144,11 +1145,11 @@ export async function placeInRoom(
 }
 
 /** Puts the original photo back around the furniture. Null when no furniture was found. */
-async function restoreRoom(picture: string, original: HTMLImageElement, product?: ProductInPlace): Promise<string | null> {
+async function restoreRoom(picture: string, original: HTMLImageElement, product?: ProductInPlace, gone?: Guide["gone"]): Promise<string | null> {
   try {
     // Never wider than the picture shown in the end: more would only cost time on a phone.
     const widest = Math.round(original.width * Math.max(1, RENDER_LONG_SIDE / Math.max(original.width, original.height)));
-    const canvas = keepRoom(original, await loadImage(picture), product, widest);
+    const canvas = keepRoom(original, await loadImage(picture), product, widest, gone);
     console.log(`[Vistoom] original room restored: ${canvas ? "yes" : "no"}`);
     return canvas ? canvas.toDataURL("image/jpeg", 0.95) : null;
   } catch (err) {
