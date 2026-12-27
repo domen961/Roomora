@@ -3,7 +3,7 @@ import Logo from "@/components/Logo";
 
 /* ──────────────────────────────────────────────────────────────────────────
  * TEMPLATE — fill in the bracketed details below, then have a lawyer review
- * before public launch. This is a solid starting point tailored to how Furora
+ * before public launch. This is a solid starting point tailored to how Vistoom
  * actually processes data, not legal advice.
  * ────────────────────────────────────────────────────────────────────────── */
 const COMPANY  = "DOMINIK MASOŃ 3D.Art";
@@ -37,7 +37,7 @@ export default function PrivacyPage() {
 
         <Section title="1. Who we are">
           <p>
-            Furora ("we", "us") is a service operated by {COMPANY}, {ADDRESS}. Furora lets online furniture
+            Vistoom ("we", "us") is a service operated by {COMPANY}, {ADDRESS}. Vistoom lets online furniture
             retailers ("merchants") add an AI "see it in your room" button to their product pages, so their
             customers can preview furniture in a photo of their own room. For any privacy question, contact us
             at <a href={`mailto:${EMAIL}`} className="text-primary hover:underline">{EMAIL}</a>.
@@ -45,7 +45,7 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="2. Data we process">
-          <p>Depending on how you use Furora, we process:</p>
+          <p>Depending on how you use Vistoom, we process:</p>
           <ul className="list-disc pl-5 flex flex-col gap-1">
             <li><strong className="text-foreground">Merchant account data</strong> — email address, shop name, authentication identifiers, and (for Google sign-in) the basic profile Google shares.</li>
             <li><strong className="text-foreground">Merchant catalog data</strong> — product names, descriptions, dimensions, and product images you upload or import.</li>
@@ -106,7 +106,7 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="9. Children">
-          <p>Furora is intended for businesses and is not directed to children. We do not knowingly collect personal data from children.</p>
+          <p>Vistoom is intended for businesses and is not directed to children. We do not knowingly collect personal data from children.</p>
         </Section>
 
         <Section title="10. Changes">
@@ -123,7 +123,7 @@ export default function PrivacyPage() {
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <Link to="/privacy" className="hover:text-foreground">Privacy</Link>
           <Link to="/terms" className="hover:text-foreground">Terms</Link>
-          <span>© 2026 Furora</span>
+          <span>© 2026 Vistoom</span>
         </div>
       </footer>
     </div>

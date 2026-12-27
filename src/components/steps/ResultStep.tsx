@@ -25,7 +25,7 @@ const isMobile =
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 
 export default function ResultStep({ result, productName, category, merchantId, onReset, onRegenerate, freeRegenAvailable }: Props) {
-  const filename = `furora-${productName.replace(/\s+/g, "-").toLowerCase()}`;
+  const filename = `vistoom-${productName.replace(/\s+/g, "-").toLowerCase()}`;
   const regenHint = freeRegenAvailable ? t("regenFree") : t("regenAgain");
 
   // "Fix"/"HD" passes — refine or upgrade the current result in place (repeatable).
@@ -49,7 +49,7 @@ export default function ResultStep({ result, productName, category, merchantId, 
       setFixed(out);
       if (mode === "hd") setIsHd(true);
     } catch (err) {
-      console.error("[Furora] refine failed:", err);
+      console.error("[Vistoom] refine failed:", err);
       if (err instanceof NoPicture) setQuotaMsg(err.message);
     } finally {
       setFixing(false);
@@ -215,7 +215,7 @@ export default function ResultStep({ result, productName, category, merchantId, 
         )}
 
         <p className="text-xs text-muted-foreground text-center">
-          {t("poweredBy")} <span className="font-medium text-foreground">Furora</span> &amp; AI
+          {t("poweredBy")} <span className="font-medium text-foreground">Vistoom</span> &amp; AI
         </p>
       </main>
     </div>

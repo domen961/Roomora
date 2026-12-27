@@ -134,7 +134,7 @@ export default function LoginPage() {
               Check your inbox
             </div>
             <p className="text-xs text-muted-foreground">
-              If <strong>{email}</strong> has a Furora account, we've sent it a link to choose a new password.
+              If <strong>{email}</strong> has a Vistoom account, we've sent it a link to choose a new password.
             </p>
           </div>
         )}

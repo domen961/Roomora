@@ -47,10 +47,10 @@ export async function getAutoProduct(shopId: string, rawUrl: string, onPreparing
   if (window.parent === window) throw new Error("A new product can only be read from its shop page");
 
   onPreparing();
-  const { html } = await askShopPage({ type: "furora:need-page" }, "furora:page", url, 10_000);
+  const { html } = await askShopPage({ type: "vistoom:need-page" }, "vistoom:page", url, 10_000);
   let reply = await send({ shopId, url, html });
   if (reply.photos) {
-    const { photos } = await askShopPage({ type: "furora:need-photos", urls: reply.photos }, "furora:photos", url, 20_000);
+    const { photos } = await askShopPage({ type: "vistoom:need-photos", urls: reply.photos }, "vistoom:photos", url, 20_000);
     reply = await send({ shopId, url, photos });
   }
   const product = await getProduct(shopId, reply.productId);

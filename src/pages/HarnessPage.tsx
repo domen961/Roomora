@@ -7,7 +7,7 @@ import { authHeader } from "@/lib/session";
 
 /**
  * Internal batch test harness (/harness). Runs the real placeInRoom pipeline over a bundled
- * set of room photos (public/furora-inputs) N times each for a chosen product, so we can
+ * set of room photos (public/vistoom-inputs) N times each for a chosen product, so we can
  * eyeball scale/erase/placement across many rooms and see run-to-run variance in one sheet.
  * Not linked anywhere in the UI — internal tooling.
  */
@@ -96,10 +96,10 @@ export default function HarnessPage() {
   useEffect(() => {
     (async () => {
       try {
-        const mres = await fetch("/furora-inputs/manifest.json");
+        const mres = await fetch("/vistoom-inputs/manifest.json");
         const manifest: RoomManifest[] = await mres.json();
         setRooms(manifest);
-      } catch { setLoadErr("Could not load /furora-inputs/manifest.json"); }
+      } catch { setLoadErr("Could not load /vistoom-inputs/manifest.json"); }
       try {
         const prods = await getProducts(shopId);
         setProducts(prods);
@@ -133,12 +133,12 @@ export default function HarnessPage() {
     setCells(initial);
     setProgress({ done: 0, total: initial.length });
 
-    // Capture [Furora] / claude-* console output into the active cell.
+    // Capture [Vistoom] / claude-* console output into the active cell.
     const origLog = console.log, origWarn = console.warn;
     let buffer: string[] = [];
     const cap = (orig: (...a: unknown[]) => void) => (...a: unknown[]) => {
       const line = a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" ");
-      if (/\[Furora\]|claude-/.test(line)) buffer.push(line);
+      if (/\[Vistoom\]|claude-/.test(line)) buffer.push(line);
       orig(...a);
     };
     console.log = cap(origLog); console.warn = cap(origWarn);
@@ -162,7 +162,7 @@ export default function HarnessPage() {
         const t0 = performance.now();
         try {
           let roomDataUrl = roomCache.get(cell.room);
-          if (!roomDataUrl) { roomDataUrl = await urlToDataUrl(`/furora-inputs/${cell.room}`); roomCache.set(cell.room, roomDataUrl); }
+          if (!roomDataUrl) { roomDataUrl = await urlToDataUrl(`/vistoom-inputs/${cell.room}`); roomCache.set(cell.room, roomDataUrl); }
           const out = await placeInRoom(
             useProduct.images,
             roomDataUrl,
@@ -259,7 +259,7 @@ export default function HarnessPage() {
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100 p-6">
       <div className="max-w-[1400px] mx-auto">
-        <h1 className="text-xl font-semibold mb-1">Furora — batch harness</h1>
+        <h1 className="text-xl font-semibold mb-1">Vistoom — batch harness</h1>
         <p className="text-sm text-neutral-400 mb-4">
           Shop <code className="text-neutral-300">{shopId}</code> · {rooms.length} rooms · runs the real pipeline. Override shop with <code>?shop=UUID</code>.
         </p>
@@ -329,7 +329,7 @@ export default function HarnessPage() {
               <div className="flex gap-4">
                 <div className="flex-shrink-0 w-48">
                   <div className="text-xs text-neutral-400 mb-1">{room}</div>
-                  <img src={`/furora-inputs/${room}`} className="w-48 rounded border border-neutral-700" />
+                  <img src={`/vistoom-inputs/${room}`} className="w-48 rounded border border-neutral-700" />
                   <div className="text-[10px] text-neutral-600 mt-1 truncate">{roomCells[0]?.src}</div>
                 </div>
                 <div className="flex flex-wrap gap-3">

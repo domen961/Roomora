@@ -364,12 +364,12 @@ async function closedPhotosOnly(photos: string[]): Promise<ClosedPhotos> {
       } };
       knownClosed.set(cacheKey, known);
     } catch (err) {
-      console.warn("[Furora] closed/extended check failed:", err);
+      console.warn("[Vistoom] closed/extended check failed:", err);
       return { photos, details: null };
     }
   }
   const { keep, details } = known;
-  console.log(`[Furora] product photos used: ${keep.map((i) => i + 1).join(", ")} of ${photos.length}`);
+  console.log(`[Vistoom] product photos used: ${keep.map((i) => i + 1).join(", ")} of ${photos.length}`);
   return { photos: photos.filter((_, i) => keep.includes(i)), details };
 }
 
@@ -537,7 +537,7 @@ async function buildSofaGuide(roomResized: string, photos: Promise<string[]>, di
     const box = computeSofaPlacement(spot, room.width, room.height, { lengthCm, widthCm, heightCm }, shape);
     return box && drawSofaGuide(box, room.width, room.height);
   } catch (err) {
-    console.warn("[Furora] sofa position failed:", err);
+    console.warn("[Vistoom] sofa position failed:", err);
     return null;
   }
 }
@@ -1008,7 +1008,7 @@ export async function placeInRoom(
   const adds = (guided: boolean) => guided && !!areaGuide?.adds;
 
   const scaleNote = buildScaleNote(measurement, dimensions, category ?? eraseLabel);
-  console.log(`[Furora] scale: refs=${JSON.stringify(measurement?.visible_refs ?? null)} ·${scaleNote || " (none)"}`);
+  console.log(`[Vistoom] scale: refs=${JSON.stringify(measurement?.visible_refs ?? null)} ·${scaleNote || " (none)"}`);
 
 
   // ── SINGLE COMBINED EDIT — swap the furniture in the ORIGINAL room, keep the camera.
@@ -1025,7 +1025,7 @@ export async function placeInRoom(
     : "";
   const refCount = productResized.length;
 
-  console.log(`[Furora] position guide: ${drawnIn ? "solid" : markup ? "outline" : "no"}`);
+  console.log(`[Vistoom] position guide: ${drawnIn ? "solid" : markup ? "outline" : "no"}`);
 
   // A chair copied straight from a front-on shop photo looks pasted in, so it always gets a turn.
   const turnText = `The reference photo may show the ${productLabel} straight from the front: do not copy that view. Turn the real object and draw it as this room's camera sees it: from slightly above, in a three-quarter view with its front, one side and the depth of the seat visible, and all legs standing on the floor in the room's perspective.`;
@@ -1117,7 +1117,7 @@ export async function placeInRoom(
         return await generateImage(promptText(true), images, size, "medium", { model: PLACEMENT_MODEL, markup, ticket });
       } catch (err) {
         if (!/edit annotations/i.test(String(err))) throw err;
-        console.warn(`[Furora] outline not recognised (attempt ${attempt})`);
+        console.warn(`[Vistoom] outline not recognised (attempt ${attempt})`);
       }
     }
     return generateImage(promptText(false), images, size, "medium", { model: PLACEMENT_MODEL, ticket });
@@ -1130,7 +1130,7 @@ export async function placeInRoom(
   let raw = await render();
   let restored = await restoreRoom(raw, origImg, product);
   if (!restored) {
-    console.warn(`[Furora] no new furniture found in the picture — retrying once`);
+    console.warn(`[Vistoom] no new furniture found in the picture — retrying once`);
     raw = await render().catch(() => raw);
     restored = await restoreRoom(raw, origImg, product);
   }
@@ -1149,10 +1149,10 @@ async function restoreRoom(picture: string, original: HTMLImageElement, product?
     // Never wider than the picture shown in the end: more would only cost time on a phone.
     const widest = Math.round(original.width * Math.max(1, RENDER_LONG_SIDE / Math.max(original.width, original.height)));
     const canvas = keepRoom(original, await loadImage(picture), product, widest);
-    console.log(`[Furora] original room restored: ${canvas ? "yes" : "no"}`);
+    console.log(`[Vistoom] original room restored: ${canvas ? "yes" : "no"}`);
     return canvas ? canvas.toDataURL("image/jpeg", 0.95) : null;
   } catch (err) {
-    console.warn("[Furora] could not restore the original room", err);
+    console.warn("[Vistoom] could not restore the original room", err);
     return picture;
   }
 }

@@ -118,7 +118,7 @@ export function colourShift(
     return [a * scale, b * scale];
   });
   if (moves.every(([a, b]) => Math.hypot(a, b) < 1)) return null;
-  console.log(`[Furora] colour correction: ${moves.map(([a, b]) => `${a.toFixed(1)}/${b.toFixed(1)}`).join(", ")}`);
+  console.log(`[Vistoom] colour correction: ${moves.map(([a, b]) => `${a.toFixed(1)}/${b.toFixed(1)}`).join(", ")}`);
   for (let i = 0; i < n; i++) if (which[i] >= 0) {
     shift[i * 2] = moves[which[i]][0];
     shift[i * 2 + 1] = moves[which[i]][1];

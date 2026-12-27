@@ -16,7 +16,7 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: unknown, info: unknown) {
-    console.error("[Furora] uncaught error:", error, info);
+    console.error("[Vistoom] uncaught error:", error, info);
   }
 
   render() {

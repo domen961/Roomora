@@ -3,7 +3,7 @@ import Logo from "@/components/Logo";
 
 /* ──────────────────────────────────────────────────────────────────────────
  * TEMPLATE — fill in the bracketed details below, then have a lawyer review
- * before public launch. Tailored to how Furora works; not legal advice.
+ * before public launch. Tailored to how Vistoom works; not legal advice.
  * ────────────────────────────────────────────────────────────────────────── */
 const COMPANY  = "DOMINIK MASOŃ 3D.Art";
 const ADDRESS  = "Ligonia 13, 42-283 Boronów, Poland";
@@ -35,15 +35,15 @@ export default function TermsPage() {
         </div>
 
         <Section title="1. Agreement">
-          <p>These Terms govern your use of Furora, operated by {COMPANY}, {ADDRESS} ("we", "us"). By creating an account or using the service, you agree to these Terms. If you use Furora on behalf of a business, you confirm you are authorised to bind that business.</p>
+          <p>These Terms govern your use of Vistoom, operated by {COMPANY}, {ADDRESS} ("we", "us"). By creating an account or using the service, you agree to these Terms. If you use Vistoom on behalf of a business, you confirm you are authorised to bind that business.</p>
         </Section>
 
         <Section title="2. The service">
-          <p>Furora provides merchants with an embeddable "see it in your room" tool that uses AI to place a merchant's furniture into a customer-supplied room photo, plus a dashboard to manage products and usage. Features may change or be discontinued as the product evolves.</p>
+          <p>Vistoom provides merchants with an embeddable "see it in your room" tool that uses AI to place a merchant's furniture into a customer-supplied room photo, plus a dashboard to manage products and usage. Features may change or be discontinued as the product evolves.</p>
         </Section>
 
         <Section title="3. Accounts">
-          <p>Furora is intended for business use. You are responsible for your account credentials and for all activity under your account. Provide accurate information and keep it current.</p>
+          <p>Vistoom is intended for business use. You are responsible for your account credentials and for all activity under your account. Provide accurate information and keep it current.</p>
         </Section>
 
         <Section title="4. Merchant responsibilities">
@@ -68,7 +68,7 @@ export default function TermsPage() {
         </Section>
 
         <Section title="8. Intellectual property">
-          <p>You keep all rights to your own content (products, images, and generated previews of your products). We keep all rights to the Furora platform, software, and branding. You grant us the limited licence needed to host and process your content in order to provide the service.</p>
+          <p>You keep all rights to your own content (products, images, and generated previews of your products). We keep all rights to the Vistoom platform, software, and branding. You grant us the limited licence needed to host and process your content in order to provide the service.</p>
         </Section>
 
         <Section title="9. AI-generated previews — important">
@@ -90,7 +90,7 @@ export default function TermsPage() {
         </Section>
 
         <Section title="12. Termination">
-          <p>You may stop using Furora and delete your account at any time. We may suspend or terminate access for breach of these Terms or to protect the service. On termination, your account and associated data are deleted as described in the Privacy Policy.</p>
+          <p>You may stop using Vistoom and delete your account at any time. We may suspend or terminate access for breach of these Terms or to protect the service. On termination, your account and associated data are deleted as described in the Privacy Policy.</p>
         </Section>
 
         <Section title="13. Governing law">
@@ -111,7 +111,7 @@ export default function TermsPage() {
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <Link to="/privacy" className="hover:text-foreground">Privacy</Link>
           <Link to="/terms" className="hover:text-foreground">Terms</Link>
-          <span>© 2026 Furora</span>
+          <span>© 2026 Vistoom</span>
         </div>
       </footer>
     </div>

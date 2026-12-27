@@ -32,7 +32,7 @@ export async function chooseProductPhotos(data: ExtractedProductData, pageUrl: s
     const { chosen } = res.ok ? await res.json() as { chosen?: string[] } : {};
     if (chosen?.length) return chosen;
   } catch (err) {
-    console.warn("[Furora] photo choice failed:", err);
+    console.warn("[Vistoom] photo choice failed:", err);
   }
   return data.imageUrls.slice(0, 1);
 }

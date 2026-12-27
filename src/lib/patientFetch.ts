@@ -39,7 +39,7 @@ export async function patientFetch(url: string, init: RequestInit = {}): Promise
       const stalled = watch.back.then(() => sleep(20_000)).then(() => { throw new Error("stalled"); });
       return await Promise.race([whole(url, { ...init, signal: stop.signal }), stalled]);
     } catch (err) {
-      console.warn(`[Furora] ${url.split("?")[0]} interrupted (attempt ${attempt})`, err);
+      console.warn(`[Vistoom] ${url.split("?")[0]} interrupted (attempt ${attempt})`, err);
       if (attempt === 3) throw new Error(t("connectionLost"), { cause: err });
       await pageReady();
     } finally {
@@ -75,7 +75,7 @@ export async function fetchPicture(url: string, body: object, signIn: Record<str
       watch.stop();
       stop.abort();
     }
-    console.warn(`[Furora] the server has no such picture, asking again (attempt ${attempt})`);
+    console.warn(`[Vistoom] the server has no such picture, asking again (attempt ${attempt})`);
   }
   throw new Error(t("connectionLost"));
 }

@@ -30,7 +30,7 @@ export default function TryPage() {
     if (window.parent === window) return;
     const send = () =>
       window.parent.postMessage(
-        { type: "furora:resize", height: document.documentElement.scrollHeight },
+        { type: "vistoom:resize", height: document.documentElement.scrollHeight },
         "*",
       );
     const ro = new ResizeObserver(send);
@@ -51,7 +51,7 @@ export default function TryPage() {
         if (stale) return;
         if (!found) throw new Error(`Product "${productId}" not found in shop ${shopId}`);
         if (openAfter && window.parent !== window) {
-          window.parent.postMessage({ type: "furora:open", productId: found.id }, "*");
+          window.parent.postMessage({ type: "vistoom:open", productId: found.id }, "*");
           return;
         }
         setProduct({ id: found.id, images: found.images, description: found.description, name: found.name, category: found.category, length_cm: found.length_cm, width_cm: found.width_cm, height_cm: found.height_cm });
@@ -59,7 +59,7 @@ export default function TryPage() {
       })
       .catch((err: Error) => {
         if (stale) return;
-        console.error("[Furora]", err);   // for the shop; visitors get a plain sentence
+        console.error("[Vistoom]", err);   // for the shop; visitors get a plain sentence
         setError(t("productUnavailable"));
         setPhase("error");
       });
@@ -69,7 +69,7 @@ export default function TryPage() {
   const handleClose = () => {
     // Send close message to the embed parent page
     if (window.parent !== window) {
-      window.parent.postMessage("furora:close", "*");
+      window.parent.postMessage("vistoom:close", "*");
     } else {
       window.history.back();
     }

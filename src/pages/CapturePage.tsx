@@ -145,7 +145,7 @@ export default function CapturePage() {
         // The computer with the QR code shows it too
         compressDataUrl(result, 700, 0.70)
           .then((compressed) => putCapture(token, { result: compressed }))
-          .catch((err) => console.warn("[Furora] not sent to the computer:", err));
+          .catch((err) => console.warn("[Vistoom] not sent to the computer:", err));
 
       } else {
         // ── RELAY MODE (legacy): upload photo, wait for desktop ──────────────
@@ -210,7 +210,7 @@ export default function CapturePage() {
   // RESULT SCREEN
   // ─────────────────────────────────────────────────────────────────────────
   if (phase === "result" && resultImage) {
-    const filename = `furora-${product?.name?.replace(/\s+/g, "-").toLowerCase() ?? "result"}`;
+    const filename = `vistoom-${product?.name?.replace(/\s+/g, "-").toLowerCase() ?? "result"}`;
     const handleShare = () =>
       shareImage(resultImage, filename, product?.name ? `${product.name} ${t("inYourRoom")}` : t("heresRoom"));
     return (

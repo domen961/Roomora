@@ -139,7 +139,7 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
         if (captureToken) {
           compressDataUrl(result, 700, 0.70)
             .then((compressed) => putCapture(captureToken, { result: compressed }))
-            .catch((err) => console.warn("[Furora] not sent to the phone:", err));
+            .catch((err) => console.warn("[Vistoom] not sent to the phone:", err));
         }
 
         onResult(result);

@@ -28,7 +28,7 @@ export default function LandingPage() {
             <span className="text-primary">in their own room.</span>
           </h1>
           <p className="text-lg text-muted-foreground max-w-xl leading-relaxed">
-            One script tag on your product page. Customers snap a photo of their room — Furora places your furniture in it instantly, powered by AI.
+            One script tag on your product page. Customers snap a photo of their room — Vistoom places your furniture in it instantly, powered by AI.
           </p>
         </div>
 
@@ -87,7 +87,7 @@ export default function LandingPage() {
                 icon: <Upload className="h-6 w-6 text-primary" />,
                 step: "01",
                 title: "Add your products",
-                body: "Paste a product page URL and Furora pulls in the photos and details automatically — or drop product photos straight in. No 3D models, no developer.",
+                body: "Paste a product page URL and Vistoom pulls in the photos and details automatically — or drop product photos straight in. No 3D models, no developer.",
               },
               {
                 icon: <Code className="h-6 w-6 text-primary" />,
@@ -128,10 +128,10 @@ export default function LandingPage() {
               </div>
               <pre className="px-4 py-4 text-xs text-muted-foreground font-mono overflow-x-auto leading-relaxed">
                 <span className="text-primary/70">&lt;script</span>
-                {` src="https://furora.com/embed.js"\n`}
+                {` src="${window.location.origin}/embed.js"\n`}
                 {'        '}
                 <span className="text-primary/70">data-shop</span>
-                {`="YOUR_SHOP_ID"&gt;&lt;/script&gt;`}
+                {`="YOUR_SHOP_ID"></script>`}
               </pre>
             </div>
             <div className="rounded-lg border border-border bg-background overflow-hidden">
@@ -141,8 +141,8 @@ export default function LandingPage() {
               <pre className="px-4 py-4 text-xs text-muted-foreground font-mono overflow-x-auto leading-relaxed">
                 <span className="text-primary/70">&lt;button</span>
                 {` `}
-                <span className="text-primary/70">data-furora-product</span>
-                {`="PRODUCT_ID"&gt;\n  See in your room\n`}
+                <span className="text-primary/70">data-vistoom-product</span>
+                {`="PRODUCT_ID">\n  See in your room\n`}
                 <span className="text-primary/70">&lt;/button&gt;</span>
               </pre>
             </div>
@@ -190,7 +190,7 @@ export default function LandingPage() {
                 points:   "Tailored to your traffic",
                 popular:  false,
                 features: ["Volume-based pricing", "High monthly limits", "Variant creator", "Dedicated support"],
-                cta:      { label: "Contact us", href: "mailto:dominik.mason96@gmail.com?subject=Furora%20Custom%20Plan", disabled: false },
+                cta:      { label: "Contact us", href: "mailto:dominik.mason96@gmail.com?subject=Vistoom%20Custom%20Plan", disabled: false },
               },
             ].map((plan) => (
               <div
@@ -267,7 +267,7 @@ export default function LandingPage() {
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <Link to="/privacy" className="hover:text-foreground">Privacy</Link>
           <Link to="/terms" className="hover:text-foreground">Terms</Link>
-          <span>© 2026 Furora</span>
+          <span>© 2026 Vistoom</span>
         </div>
       </footer>
 

@@ -7,7 +7,7 @@
 import { MAX_PHOTOS } from "../src/lib/productPhotos.js";
 import { askClaudeForJson } from "./_claude.js";
 
-export const USER_AGENT      = "Mozilla/5.0 (compatible; Furora product import)";
+export const USER_AGENT      = "Mozilla/5.0 (compatible; Vistoom product import)";
 export const MAX_PHOTO_BYTES = 3_500_000;    // Claude accepts 5 MB after base64
 const MAX_TOTAL_BYTES        = 20_000_000;   // and 32 MB per request
 const MAX_CANDIDATES         = 8;

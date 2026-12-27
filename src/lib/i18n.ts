@@ -77,7 +77,7 @@ const en = {
   again:              "Again",
   moreOptions:        "More options",
   fixHint:            "Not quite right? Straighten the furniture or fix the floor.",
-  poweredBy:          "Powered by",             // `${poweredBy} Furora & Gemini AI`
+  poweredBy:          "Powered by",             // `${poweredBy} Vistoom & Gemini AI`
 };
 
 type Keys = keyof typeof en;

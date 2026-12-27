@@ -5,7 +5,7 @@
   if (!script) return;
   const shopId  = script.dataset.shop;
   const origin  = new URL(script.src).origin;
-  if (!shopId) { console.warn("[Furora] Missing data-shop attribute on embed script."); return; }
+  if (!shopId) { console.warn("[Vistoom] Missing data-shop attribute on embed script."); return; }
 
   // Shopper language — Polish browsers get Polish, everyone else English (matches the app).
   // Optional override: <script ... data-lang="pl"> or "en".
@@ -21,16 +21,16 @@
   // ── Inject overlay + button styles ─────────────────────────────────────────
   const style = document.createElement("style");
   style.textContent = [
-    ".furora-overlay{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,0.75);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;opacity:0;transition:opacity 0.2s ease}",
-    ".furora-overlay.furora-visible{opacity:1}",
-    ".furora-iframe{width:100%;max-width:920px;height:640px;max-height:94dvh;border:none;border-radius:16px;overflow:hidden;box-shadow:0 32px 80px rgba(0,0,0,0.6);background:#1c1c1c;transition:height 0.2s ease}",
-    "@media(max-width:520px){.furora-overlay{padding:0;align-items:stretch;justify-content:stretch}.furora-iframe{max-width:100%;width:100%;height:100%;max-height:none;border-radius:0;transition:none}}",
-    "[data-furora-product]{display:inline-flex!important;align-items:center!important;gap:8px!important;justify-content:center!important;background:linear-gradient(135deg,#F59E0B 0%,#F97316 100%)!important;color:#1a1a1a!important;border:none!important;border-radius:8px!important;padding:11px 22px!important;font-size:14px!important;font-weight:600!important;cursor:pointer!important;box-shadow:0 2px 12px rgba(245,158,11,0.40)!important;transition:transform 0.15s ease,box-shadow 0.15s ease!important;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif!important;letter-spacing:0.2px!important;text-decoration:none!important;line-height:1!important;white-space:nowrap!important;vertical-align:middle!important;outline:none!important}",
-    "[data-furora-product]:hover{background:linear-gradient(135deg,#FBBF24 0%,#FB923C 100%)!important;box-shadow:0 4px 20px rgba(245,158,11,0.55)!important;transform:translateY(-1px)!important}",
-    "[data-furora-product]:active{transform:translateY(0)!important;box-shadow:0 2px 8px rgba(245,158,11,0.30)!important}",
-    "[data-furora-product]:focus-visible{box-shadow:0 0 0 3px rgba(245,158,11,0.50)!important}",
-    ".furora-powered{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:5px;font-size:10px;color:#888;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;text-decoration:none;user-select:none;transition:opacity 0.15s ease}",
-    ".furora-powered:hover{opacity:0.7}"
+    ".vistoom-overlay{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,0.75);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;opacity:0;transition:opacity 0.2s ease}",
+    ".vistoom-overlay.vistoom-visible{opacity:1}",
+    ".vistoom-iframe{width:100%;max-width:920px;height:640px;max-height:94dvh;border:none;border-radius:16px;overflow:hidden;box-shadow:0 32px 80px rgba(0,0,0,0.6);background:#1c1c1c;transition:height 0.2s ease}",
+    "@media(max-width:520px){.vistoom-overlay{padding:0;align-items:stretch;justify-content:stretch}.vistoom-iframe{max-width:100%;width:100%;height:100%;max-height:none;border-radius:0;transition:none}}",
+    "[data-vistoom-product]{display:inline-flex!important;align-items:center!important;gap:8px!important;justify-content:center!important;background:linear-gradient(135deg,#F59E0B 0%,#F97316 100%)!important;color:#1a1a1a!important;border:none!important;border-radius:8px!important;padding:11px 22px!important;font-size:14px!important;font-weight:600!important;cursor:pointer!important;box-shadow:0 2px 12px rgba(245,158,11,0.40)!important;transition:transform 0.15s ease,box-shadow 0.15s ease!important;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif!important;letter-spacing:0.2px!important;text-decoration:none!important;line-height:1!important;white-space:nowrap!important;vertical-align:middle!important;outline:none!important}",
+    "[data-vistoom-product]:hover{background:linear-gradient(135deg,#FBBF24 0%,#FB923C 100%)!important;box-shadow:0 4px 20px rgba(245,158,11,0.55)!important;transform:translateY(-1px)!important}",
+    "[data-vistoom-product]:active{transform:translateY(0)!important;box-shadow:0 2px 8px rgba(245,158,11,0.30)!important}",
+    "[data-vistoom-product]:focus-visible{box-shadow:0 0 0 3px rgba(245,158,11,0.50)!important}",
+    ".vistoom-powered{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:5px;font-size:10px;color:#888;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;text-decoration:none;user-select:none;transition:opacity 0.15s ease}",
+    ".vistoom-powered:hover{opacity:0.7}"
   ].join("\n");
   document.head.appendChild(style);
 
@@ -65,7 +65,7 @@
     }
     doc.querySelectorAll(
       'script:not([type="application/ld+json"]),style,svg,noscript,iframe,template,nav,footer,input,textarea,' +
-      "[data-furora-product],.furora-powered,.furora-overlay"
+      "[data-vistoom-product],.vistoom-powered,.vistoom-overlay"
     ).forEach(function (el) { el.remove(); });
     doc.querySelectorAll("header").forEach(function (el) { if (!el.querySelector("h1")) el.remove(); });
     if (sizes.length) {
@@ -115,19 +115,19 @@
 
     // Desktop: overlay + iframe
     const overlay = document.createElement("div");
-    overlay.className = "furora-overlay";
+    overlay.className = "vistoom-overlay";
 
     const iframe = document.createElement("iframe");
-    iframe.className = "furora-iframe";
+    iframe.className = "vistoom-iframe";
     iframe.src = url;
     iframe.allow = "camera; microphone; screen-wake-lock";
-    iframe.title = "See in your room — powered by Furora";
+    iframe.title = "See in your room — powered by Vistoom";
 
     overlay.appendChild(iframe);
     document.body.appendChild(overlay);
 
     requestAnimationFrame(function () {
-      requestAnimationFrame(function () { overlay.classList.add("furora-visible"); });
+      requestAnimationFrame(function () { overlay.classList.add("vistoom-visible"); });
     });
 
     overlay.addEventListener("click", function (e) {
@@ -142,24 +142,24 @@
     function onMessage(e) {
       if (e.source !== iframe.contentWindow || e.origin !== origin) return;
       var type = e.data && e.data.type;
-      if (auto && type === "furora:need-page") {
-        iframe.contentWindow.postMessage({ type: "furora:page", html: pageCopy() }, origin);
+      if (auto && type === "vistoom:need-page") {
+        iframe.contentWindow.postMessage({ type: "vistoom:page", html: pageCopy() }, origin);
         return;
       }
-      if (auto && type === "furora:need-photos" && Array.isArray(e.data.urls)) {
+      if (auto && type === "vistoom:need-photos" && Array.isArray(e.data.urls)) {
         readPhotos(e.data.urls).then(function (photos) {
-          if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "furora:photos", photos: photos }, origin);
+          if (iframe.contentWindow) iframe.contentWindow.postMessage({ type: "vistoom:photos", photos: photos }, origin);
         });
         return;
       }
-      if (auto && type === "furora:open") {
+      if (auto && type === "vistoom:open") {
         // Coming back from the product with the browser's back button must not show the overlay.
         window.addEventListener("pagehide", function () { overlay.remove(); }, { once: true });
         window.location.href = origin + "/try/" + shopId + "/" + encodeURIComponent(e.data.productId);
         return;
       }
-      if (e.data === "furora:close") { closeOverlay(overlay); window.removeEventListener("message", onMessage); return; }
-      if (type === "furora:resize" && !isMobileDevice) {
+      if (e.data === "vistoom:close") { closeOverlay(overlay); window.removeEventListener("message", onMessage); return; }
+      if (type === "vistoom:resize" && !isMobileDevice) {
         var maxH = Math.round(window.innerHeight * 0.92);
         iframe.style.height = Math.min(e.data.height, maxH) + "px";
       }
@@ -168,28 +168,32 @@
   }
 
   function closeOverlay(overlay) {
-    overlay.classList.remove("furora-visible");
+    overlay.classList.remove("vistoom-visible");
     setTimeout(function () { overlay.remove(); }, 200);
   }
 
   // ── Wire up all tagged elements ─────────────────────────────────────────────
   function wireElements() {
-    document.querySelectorAll("[data-furora-product]").forEach(function (el) {
-      if (el.dataset.furoraWired) return;
-      el.dataset.furoraWired = "1";
+    // Buttons from before the app was renamed keep working.
+    document.querySelectorAll("[data-furora-product]:not([data-vistoom-product])").forEach(function (el) {
+      el.dataset.vistoomProduct = el.dataset.furoraProduct;
+    });
+    document.querySelectorAll("[data-vistoom-product]").forEach(function (el) {
+      if (el.dataset.vistoomWired) return;
+      el.dataset.vistoomWired = "1";
 
       // Clean button: wand icon + action text only
       el.innerHTML = WAND_SVG + '<span style="color:#1a1a1a;font-weight:600">' + TXT.button + '</span>';
 
       el.addEventListener("click", function (e) {
         e.preventDefault();
-        openProduct(el.dataset.furoraProduct);
+        openProduct(el.dataset.vistoomProduct);
       });
 
-      // "Powered by furora" caption — links to Furora landing page
-      if (!el.nextElementSibling || !el.nextElementSibling.classList.contains("furora-powered")) {
+      // "Powered by vistoom" caption — links to Vistoom landing page
+      if (!el.nextElementSibling || !el.nextElementSibling.classList.contains("vistoom-powered")) {
         var a = document.createElement("a");
-        a.className = "furora-powered";
+        a.className = "vistoom-powered";
         a.href = origin;
         a.target = "_blank";
         a.rel = "noopener noreferrer";
@@ -197,7 +201,7 @@
         var img = document.createElement("img");
         img.src = origin + "/logo.svg";
         img.height = 13;
-        img.alt = "furora";
+        img.alt = "vistoom";
         img.style.cssText = "display:inline-block;vertical-align:middle;margin-top:-1px;pointer-events:none";
         a.appendChild(img);
         el.insertAdjacentElement("afterend", a);
