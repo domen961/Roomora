@@ -2,6 +2,12 @@
   "crons": [
     { "path": "/api/openai-image", "schedule": "0 3 * * *" }
   ],
+  "redirects": [
+    {"source":"/","has":[{"type":"host","value":"roomora-iota.vercel.app"}],"destination":"https://www.vistoom.com/","permanent":false},
+    {"source":"/:page(privacy|terms|login|reset-password|harness)","has":[{"type":"host","value":"roomora-iota.vercel.app"}],"destination":"https://www.vistoom.com/:page","permanent":false},
+    {"source":"/admin","has":[{"type":"host","value":"roomora-iota.vercel.app"}],"destination":"https://www.vistoom.com/admin","permanent":false},
+    {"source":"/admin/:path*","has":[{"type":"host","value":"roomora-iota.vercel.app"}],"destination":"https://www.vistoom.com/admin/:path*","permanent":false}
+  ],
   "rewrites": [
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
