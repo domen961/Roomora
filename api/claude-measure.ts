@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { serviceFailed } from "./_alert.js";
 import { visitorMayRead } from "./_guard.js";
 
 export const config = {
@@ -112,6 +113,7 @@ Confidence: high=door/window clearly visible, medium=multiple reference objects,
     if (!response.ok) {
       const errText = await response.text();
       console.error("Anthropic API error:", response.status, errText);
+      await serviceFailed("readings", response.status, errText);
       return res.json(null);  // graceful degradation
     }
 

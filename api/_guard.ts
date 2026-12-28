@@ -4,6 +4,8 @@
 // (supabase/migrations/20261227_usage_limits.sql). When it can't be reached the answer is no.
 
 import { createHmac } from "node:crypto";
+import { alarm } from "./_alert.js";
+import { rpc, setup } from "./_db.js";
 
 const HOUR = 3600, DAY = 24 * HOUR;
 const fromEnv = (name: string, usual: number) => {
@@ -27,24 +29,6 @@ const PER_ACCOUNT = {
 /** For the whole app, whoever asks. Change them in Vercel, without touching the code. */
 const appLimit = (what: "picture" | "reading") => what === "picture"
   ? fromEnv("MAX_PICTURES_PER_DAY", 300) : fromEnv("MAX_READINGS_PER_DAY", 1500);
-
-function setup() {
-  const base = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const key  = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!base || !key) throw new Error("Supabase env not set");
-  return { base, key };
-}
-
-async function rpc<T>(name: string, args: object = {}): Promise<T> {
-  const { base, key } = setup();
-  const res = await fetch(`${base}/rest/v1/rpc/${name}`, {
-    method: "POST", body: JSON.stringify(args), signal: AbortSignal.timeout(6_000),
-    headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`${name} ${res.status}: ${text.slice(0, 200)}`);
-  return (text ? JSON.parse(text) : null) as T;
-}
 
 /** The visitor's address, scrambled with a secret and the date: it can't be read back or followed over days. */
 function visitor(req: any): string {
@@ -70,7 +54,10 @@ async function count(limits: Array<{ key: string; max: number; seconds: number }
   if (!reached) return;
   const whole = reached.startsWith("app:");
   // Shows up in Vercel's logs: the daily maximum needs a look, a single visitor doesn't.
-  if (whole) console.error(`daily maximum reached: ${reached}`);
+  if (whole) {
+    console.error(`daily maximum reached: ${reached}`);
+    await alarm("limit", reached.includes("picture") ? "pictures" : "readings");
+  }
   else console.warn(`limit reached: ${reached.split(":").slice(0, 2).join(":")}`);
   throw new Refused(429, whole ? "busy_today" : "too_many");
 }
@@ -96,7 +83,10 @@ async function passes(res: any, check: () => Promise<unknown>): Promise<boolean>
     return true;
   } catch (err) {
     const known = err instanceof Refused;
-    if (!known) console.error("guard:", err);
+    if (!known) {
+      console.error("guard:", err);
+      await alarm("database");
+    }
     res.status(known ? err.status : 503).json({ ok: false, error: known ? err.message : "unavailable" });
     return false;
   }
@@ -147,6 +137,7 @@ export async function refusePicture(req: any, ticket: unknown): Promise<{ status
   } catch (err) {
     if (err instanceof Refused) return { status: err.status, error: err.message };
     console.error("guard:", err);
+    await alarm("database");
     return { status: 503, error: "unavailable" };
   }
 }

@@ -1,5 +1,15 @@
 import { t } from "./i18n";
 
+/** An error whose message is written for the shopper. */
+export class ForShopper extends Error {}
+
+/** What to tell a shopper. Anything unexpected is technical and goes to the console instead. */
+export function shopperText(err: unknown): string {
+  if (err instanceof ForShopper) return err.message;
+  console.error("[Vistoom]", err);
+  return t("notNow");
+}
+
 const TEXTS = {
   no_points:   "storeQuotaExhausted",
   too_many:    "tooManyPictures",
@@ -10,7 +20,7 @@ const TEXTS = {
 type Reason = keyof typeof TEXTS;
 
 /** The server won't make the picture. The message is meant for the shopper. */
-export class NoPicture extends Error {
+export class NoPicture extends ForShopper {
   readonly reason: Reason;
   constructor(reason: Reason) { super(t(TEXTS[reason])); this.reason = reason; }
   /** Whether trying again right away makes sense. */

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { serviceFailed } from "./_alert.js";
 import { visitorMayRead } from "./_guard.js";
 
 // Finds where a new table or chair should stand in a room photo, plus objects of known height that
@@ -211,7 +212,9 @@ async function ask(key: string, name: string, effort: string, answer: object, co
       }),
     });
     if (!response.ok) {
-      console.error(`${name} API error:`, response.status, (await response.text()).slice(0, 600));
+      const detail = await response.text();
+      console.error(`${name} API error:`, response.status, detail.slice(0, 600));
+      await serviceFailed("readings", response.status, detail);
       return null;
     }
     const data = await response.json() as any;

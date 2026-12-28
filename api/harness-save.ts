@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { testAlert } from "./_alert.js";
 import { superadminOnly } from "./_guard.js";
 
 // Internal harness persistence: uploads a result image to the product-images bucket under
@@ -18,6 +19,8 @@ export default async function handler(req: any, res: any) {
 
   const gate = process.env.HARNESS_TOKEN?.trim();
   if (gate && req.headers["x-harness-token"] !== gate) return res.status(403).json({ error: "forbidden" });
+
+  if (req.body?.action === "test-alert") return res.json({ sent: await testAlert() });
 
   const { path, dataUrl } = req.body as { path: string; dataUrl: string };
   if (!path || !dataUrl) return res.status(400).json({ error: "Missing path or dataUrl" });

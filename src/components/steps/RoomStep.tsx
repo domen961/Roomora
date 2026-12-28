@@ -7,7 +7,7 @@ import { placeInRoom } from "@/lib/gemini";
 import { openCamera, takePhoto } from "@/lib/camera";
 import { PhotoProblem } from "@/lib/photoProblem";
 import { checkGenPoint, ticketFor, ticketOf } from "@/lib/quota";
-import { NoPicture } from "@/lib/refusal";
+import { NoPicture, shopperText } from "@/lib/refusal";
 import { putCapture, watchCapture } from "@/lib/captures";
 import { useKeepAwake } from "@/lib/keepAwake";
 import { t } from "@/lib/i18n";
@@ -147,7 +147,7 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
         if (err instanceof PhotoProblem) setProblem(err);
         if (err instanceof NoPicture && err.reason === "no_ticket") owedRef.current = null;
         if (err instanceof PhotoProblem ? err.kind === "too_big" : !(err instanceof NoPicture) || err.canRetry) setAgain({ photo: roomPhoto, token: captureToken });
-        setErrorMsg(err instanceof Error ? err.message : String(err));
+        setErrorMsg(shopperText(err));
         setPhase("error");
       }
     },

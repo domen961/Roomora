@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import { ForShopper } from "./refusal";
 
 // Requests that survive a locked phone, a call or a switch to another app. The phone pauses the
 // page and drops its connections; these wait until the shopper is back and carry on.
@@ -40,7 +41,7 @@ export async function patientFetch(url: string, init: RequestInit = {}): Promise
       return await Promise.race([whole(url, { ...init, signal: stop.signal }), stalled]);
     } catch (err) {
       console.warn(`[Vistoom] ${url.split("?")[0]} interrupted (attempt ${attempt})`, err);
-      if (attempt === 3) throw new Error(t("connectionLost"), { cause: err });
+      if (attempt === 3) throw new ForShopper(t("connectionLost"), { cause: err });
       await pageReady();
     } finally {
       watch.stop();
@@ -77,7 +78,7 @@ export async function fetchPicture(url: string, body: object, signIn: Record<str
     }
     console.warn(`[Vistoom] the server has no such picture, asking again (attempt ${attempt})`);
   }
-  throw new Error(t("connectionLost"));
+  throw new ForShopper(t("connectionLost"));
 }
 
 /** Collects a picture asked for earlier. Null when the server does not know about it. */
@@ -100,6 +101,6 @@ async function collect(url: string, job: string, direct: Promise<Response | null
     const late = await Promise.race([arrived, sleep(2500)]);
     if (late) return late.answer;
   }
-  if (unknown < 3) throw new Error(t("connectionLost"));
+  if (unknown < 3) throw new ForShopper(t("connectionLost"));
   return null;
 }

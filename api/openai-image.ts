@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { claim, clearOld, collect, forget, holdResult, isJob } from "./_held.js";
+import { serviceFailed } from "./_alert.js";
 import { clearUsage, refusePicture, renewPoints, returnPicture } from "./_guard.js";
 
 // Server proxy to OpenAI's image-edit endpoint. Takes the room photo + product
@@ -128,6 +129,7 @@ export default async function handler(req: any, res: any) {
       const errText = await r.text();
       console.error("openai-image error:", r.status, errText.slice(0, 600));
       if (r.status < 500) await returnPicture(ticket);   // refused before anything was made
+      await serviceFailed("pictures", r.status, errText);
       return answer(502, { error: "openai image failed", status: r.status, detail: errText.slice(0, 400) });
     }
     const data = await r.json() as any;
@@ -137,6 +139,7 @@ export default async function handler(req: any, res: any) {
     return answer(200, { image: `data:image/${isPlacement ? "jpeg" : "png"};base64,${b64}`, usage: data?.usage ?? null });
   } catch (err) {
     console.error("openai-image exception:", err);
+    await serviceFailed("pictures", null);
     return answer(500, { error: "openai image exception", detail: err instanceof Error ? err.message : String(err) });
   }
 }

@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { serviceFailed } from "./_alert.js";
+
 export class ClaudeError extends Error {
   status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
@@ -29,7 +31,11 @@ export async function askClaudeForJson(content: any): Promise<string> {
       ],
     }),
   });
-  if (!response.ok) throw new ClaudeError(response.status, await response.text());
+  if (!response.ok) {
+    const detail = await response.text();
+    await serviceFailed("readings", response.status, detail);
+    throw new ClaudeError(response.status, detail);
+  }
 
   const data = await response.json() as any;
   // Re-attach the prefilled "{" and strip any stray fences.

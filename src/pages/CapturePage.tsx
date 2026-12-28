@@ -7,7 +7,7 @@ import { placeInRoom } from "@/lib/gemini";
 import { openCamera, ROOM_PHOTO_SIZE, takePhoto } from "@/lib/camera";
 import { PhotoProblem } from "@/lib/photoProblem";
 import { checkGenPoint, ticketFor, ticketOf } from "@/lib/quota";
-import { NoPicture } from "@/lib/refusal";
+import { NoPicture, shopperText } from "@/lib/refusal";
 import { saveImage, shareImage } from "@/lib/saveImage";
 import { useKeepAwake } from "@/lib/keepAwake";
 import { t } from "@/lib/i18n";
@@ -156,7 +156,7 @@ export default function CapturePage() {
       if (err instanceof PhotoProblem) setProblem(err);
       if (err instanceof NoPicture && err.reason === "no_ticket") owedRef.current = null;
       setSameAgain(err instanceof PhotoProblem ? err.kind === "too_big" : !(err instanceof NoPicture) || err.canRetry);
-      setError(err instanceof Error ? err.message : "Failed to generate");
+      setError(shopperText(err));
       setPhase("error");
     }
   };
@@ -194,7 +194,8 @@ export default function CapturePage() {
       const photo = await compressImage(file, photoSize, 0.92);
       await processPhoto(photo);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to process image");
+      console.error("[Vistoom] photo can't be read:", err);
+      setError(t("photoUnreadable"));
       setPhase("error");
     }
   };

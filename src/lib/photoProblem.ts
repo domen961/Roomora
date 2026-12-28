@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import { ForShopper } from "./refusal";
 
 /** "too_big": the table doesn't seem to fit; the shopper may still want to see it. */
 export type PhotoProblemKind = "not_a_room" | "no_floor" | "too_big";
@@ -10,7 +11,7 @@ const TEXTS = {
 } as const;
 
 /** Nothing failed, but no picture is made of this photo. Thrown before anything is paid for. */
-export class PhotoProblem extends Error {
+export class PhotoProblem extends ForShopper {
   readonly kind: PhotoProblemKind;
   readonly title: string;
   constructor(kind: PhotoProblemKind, size = "") {
