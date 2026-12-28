@@ -190,7 +190,7 @@ export default function LandingPage() {
                 points:   "Tailored to your traffic",
                 popular:  false,
                 features: ["Volume-based pricing", "High monthly limits", "Variant creator", "Dedicated support"],
-                cta:      { label: "Contact us", href: "mailto:dominik.mason96@gmail.com?subject=Vistoom%20Custom%20Plan", disabled: false },
+                cta:      { label: "Contact us", href: "mailto:contact@vistoom.com?subject=Vistoom%20Custom%20Plan", disabled: false },
               },
             ].map((plan) => (
               <div

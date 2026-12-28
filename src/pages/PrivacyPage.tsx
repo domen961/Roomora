@@ -8,7 +8,7 @@ import Logo from "@/components/Logo";
  * ────────────────────────────────────────────────────────────────────────── */
 const COMPANY  = "DOMINIK MASOŃ 3D.Art";
 const ADDRESS  = "Ligonia 13, 42-283 Boronów, Poland";
-const EMAIL    = "dominik.mason96@gmail.com";   // TODO: swap to a business email before public launch
+const EMAIL    = "contact@vistoom.com";
 const COUNTRY  = "Poland";
 const UPDATED  = "27 December 2026";
 
