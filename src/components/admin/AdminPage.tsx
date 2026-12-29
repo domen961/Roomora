@@ -4,7 +4,6 @@ import { Plus, LogOut, ArrowLeft, Loader2, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Logo from "@/components/Logo";
 import ProductForm from "./ProductForm";
-import VariantCreator from "./VariantCreator";
 import CatalogGrid from "./CatalogGrid";
 import EmbedSetup from "./EmbedSetup";
 import AccountTab from "./AccountTab";
@@ -310,25 +309,17 @@ export default function AdminPage() {
                 </button>
               </div>
 
-              <div className={`flex gap-6 ${view === "edit" ? "flex-col lg:flex-row" : "flex-col"}`}>
-                <div className="rounded-lg border border-border bg-card p-6 lg:max-w-lg w-full">
-                  <h2 className="text-base font-medium mb-5">
-                    {view === "edit" && editingProduct ? `${tr("Edit", "Edycja")} — ${editingProduct.name}` : tr("New product", "Nowy produkt")}
-                  </h2>
-                  <ProductForm
-                    key={editingProduct?.id ?? "new"}
-                    merchantId={activeMerchantId}
-                    initialProduct={view === "edit" ? editingProduct ?? undefined : undefined}
-                    onSave={backToCatalog}
-                    onCancel={backToCatalog}
-                  />
-                </div>
-
-                {view === "edit" && editingProduct && (
-                  <div className="rounded-lg border border-border bg-card p-6 flex-1 min-w-0">
-                    <VariantCreator product={editingProduct} merchantId={activeMerchantId} />
-                  </div>
-                )}
+              <div className="rounded-lg border border-border bg-card p-6 lg:max-w-lg w-full">
+                <h2 className="text-base font-medium mb-5">
+                  {view === "edit" && editingProduct ? `${tr("Edit", "Edycja")} — ${editingProduct.name}` : tr("New product", "Nowy produkt")}
+                </h2>
+                <ProductForm
+                  key={editingProduct?.id ?? "new"}
+                  merchantId={activeMerchantId}
+                  initialProduct={view === "edit" ? editingProduct ?? undefined : undefined}
+                  onSave={backToCatalog}
+                  onCancel={backToCatalog}
+                />
               </div>
             </div>
           )}

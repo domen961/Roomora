@@ -53,7 +53,7 @@ export default function PrivacyPl() {
         <p>Przy świadczeniu usługi korzystamy z następujących dostawców:</p>
         <ul className="list-disc pl-5 flex flex-col gap-1">
           <li><Strong>Supabase</Strong> — logowanie, baza danych i przechowywanie plików.</li>
-          <li><Strong>OpenAI</Strong> — generowanie obrazów (gpt-image): wizualizacji w pokoju i wariantów produktów.</li>
+          <li><Strong>OpenAI</Strong> — generowanie obrazów (gpt-image) wizualizacji w pokoju.</li>
           <li><Strong>Anthropic</Strong> — Claude AI (pomiary pokoju, kontrola wyniku, odczytywanie danych produktów).</li>
           <li><Strong>Google</Strong> — wyłącznie logowanie przez Google (konta sprzedawców).</li>
           <li><Strong>Vercel</Strong> — hosting aplikacji i funkcje serwerowe.</li>

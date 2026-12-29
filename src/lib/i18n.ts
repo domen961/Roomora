@@ -54,7 +54,6 @@ const en = {
   uploadingServer:    "Uploading to server",
   cameraDenied:       "The camera is blocked. Allow it in your browser's settings, or choose a photo from the gallery.",
   cameraFailed:       "The camera can't be started. Please choose a photo from the gallery.",
-  chooseVariant:      "Choose variant",
   roomWithFurniture:  "Your room with the furniture",
   // Errors
   somethingWrong:     "Something went wrong",
@@ -123,7 +122,6 @@ const pl: Record<Keys, string> = {
   uploadingServer:    "Przesyłanie na serwer",
   cameraDenied:       "Aparat jest zablokowany. Zezwól na niego w ustawieniach przeglądarki albo wybierz zdjęcie z galerii.",
   cameraFailed:       "Nie można uruchomić aparatu. Wybierz zdjęcie z galerii.",
-  chooseVariant:      "Wybierz wariant",
   roomWithFurniture:  "Twój pokój z meblem",
   somethingWrong:     "Coś poszło nie tak",
   tryAgain:           "Spróbuj ponownie",

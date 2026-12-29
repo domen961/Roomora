@@ -10,7 +10,7 @@ const COUNTRY = "Poland";
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title={tr("Privacy Policy", "Polityka prywatności")} updated={tr("27 December 2026", "27 grudnia 2026")}>
+    <LegalPage title={tr("Privacy Policy", "Polityka prywatności")} updated={tr("29 December 2026", "29 grudnia 2026")}>
       {lang === "pl" ? <PrivacyPl /> : (
         <>
           <Section title="1. Who we are">
@@ -63,7 +63,7 @@ export default function PrivacyPage() {
             <p>We rely on the following providers to run the service:</p>
             <ul className="list-disc pl-5 flex flex-col gap-1">
               <li><strong className="text-foreground">Supabase</strong> — authentication, database, and file storage.</li>
-              <li><strong className="text-foreground">OpenAI</strong> — image generation (gpt-image) for room previews and product variants.</li>
+              <li><strong className="text-foreground">OpenAI</strong> — image generation (gpt-image) for room previews.</li>
               <li><strong className="text-foreground">Anthropic</strong> — Claude AI (room measurement, result verification, product data extraction).</li>
               <li><strong className="text-foreground">Google</strong> — Google Sign-In (merchant login) only.</li>
               <li><strong className="text-foreground">Vercel</strong> — application hosting and serverless functions.</li>

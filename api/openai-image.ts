@@ -9,7 +9,7 @@ import { clearUsage, refusePicture, renewPoints, returnPicture } from "./_guard.
 // returns the edited image as a data URL. Keeps OPENAI_API_KEY server-side (never in the client).
 //
 // Every picture needs a `ticket`, paid for with one of the shop's points (/api/use-gen-point), or
-// a signed-in shop (colour variants).
+// the sign-in of a superadmin (our own test page).
 //
 // With a `job` ID the answer is also held for a few minutes, for a phone that lost its connection:
 //   { job, action: "collect" } → the held answer (X-Picture: held), 202 still working, 404 unknown

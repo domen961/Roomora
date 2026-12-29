@@ -239,7 +239,7 @@ async function callOpenAIImage(
   promptText: string, images: string[], size: string, quality: ImageQuality,
   extra: { model?: string; markup?: string; ticket?: string } = {},
 ): Promise<string> {
-  // A shopper's picture is paid for with a ticket (quota.ts); a signed-in shop needs none.
+  // A shopper's picture is paid for with a ticket (quota.ts); our own test page signs in instead.
   const signIn = extra.ticket ? {} : await authHeader();
   const res = await fetchPicture("/api/openai-image", { prompt: promptText, images, size, quality, ...extra }, signIn);
   if (!res.ok) {
@@ -778,146 +778,12 @@ function buildScaleNote(m: RoomMeasurement | null, dims?: ProductDimensions, cat
   );
 }
 
-/**
- * Renders a 200×200 solid-color JPEG swatch from a hex string.
- * Included in every color-variant Gemini call as an absolute visual anchor
- * so all 4 slots interpret the target color identically regardless of angle/lighting.
- */
-function createColorSwatch(hexColor: string): string {
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width  = 200;
-    canvas.height = 200;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = hexColor.startsWith("#") ? hexColor : "#888888";
-    ctx.fillRect(0, 0, 200, 200);
-    return canvas.toDataURL("image/jpeg", 0.95);
-  } catch {
-    return "";
-  }
-}
-
-/**
- * Generates a color or texture variant of a product.
- *
- * Strategy for color consistency:
- *   1. Generate the MASTER variant from the first available base image using the
- *      full modification prompt (hex / description / texture).
- *   2. Generate all remaining slots in parallel, passing the master result as a
- *      visual COLOR REFERENCE so Gemini matches the exact hue/material instead
- *      of re-interpreting the text description independently each time.
- *
- * This adds one sequential step (~8 s extra) but eliminates per-image color drift.
- *
- * @param baseImages    - Supabase storage URLs or data URLs for the product (up to 4)
- * @param furnitureType - e.g. "sofa", "chair", "table"
- * @param parts         - one or more { targetPart, modification } descriptors applied simultaneously
- * @param onSlotReady   - optional callback fired as each slot resolves (for progressive UI updates)
- */
-
-export type VariantPart = {
-  targetPart:   string;
-  modification:
-    | { type: "color"; hexColor: string; description?: string }
-    | { type: "texture"; dataUrl: string };
-};
-
-export async function generateVariant(
-  baseImages:    string[],
-  furnitureType: string,
-  parts:         VariantPart[],
-  onSlotReady?:  (index: number, dataUrl: string | null) => void,
-): Promise<(string | null)[]> {
-
-  // ── Prepare all base images up front ────────────────────────────────────────
-  const dataUrls = await Promise.all(
-    baseImages.slice(0, 4).map((img, i) =>
-      toDataUrl(img).catch((err) => {
-        console.error(`generateVariant: toDataUrl slot ${i} failed:`, err instanceof Error ? err.message : err, "\nURL:", img?.slice(0, 120));
-        return null;
-      }),
-    ),
-  );
-
-  // Pre-load all textures in parallel (one per texture part, keyed by index)
-  const textures = await Promise.all(
-    parts.map((p) =>
-      p.modification.type === "texture"
-        ? toDataUrl(p.modification.dataUrl).then((d) => resizeImage(d, 512, 512, 0.85)).catch(() => null)
-        : Promise.resolve(null),
-    ),
-  );
-
-  // Pre-build solid swatches for all color parts
-  const swatches = parts.map((p) =>
-    p.modification.type === "color" ? createColorSwatch(p.modification.hexColor) : null,
-  );
-
-  // Build one edit prompt + reference images (product photo + swatches/textures) for gpt-image-2.
-  const refImages: string[] = [];
-  parts.forEach((_, i) => {
-    const img = swatches[i] ?? textures[i];
-    if (img) refImages.push(img);
-  });
-
-  let imgSlot = 2; // image 1 = product photo; image 2+ = swatches/textures
-  const changeLines = parts.map((p, i) => {
-    const ref  = swatches[i] ?? textures[i];
-    const desc = p.modification.type === "color"
-      ? (p.modification.description?.trim()
-          ? `${p.modification.description.trim()} — exact hex ${p.modification.hexColor}`
-          : `color ${p.modification.hexColor}`)
-      : "texture from the reference image";
-    const swatchNote = ref
-      ? ` (image ${imgSlot} = ${swatches[i] ? "exact solid-color swatch — match this color precisely" : "texture sample — apply this material"})`
-      : "";
-    if (ref) imgSlot++;
-    return `• ${p.targetPart}: recolor to ${desc}${swatchNote}`;
-  });
-  const many = parts.length > 1;
-
-  const prompt =
-    `You are editing image 1, a product photo of a ${furnitureType}, for a furniture retailer. ` +
-    `Apply the customer's colour/texture selections exactly.\n` +
-    (refImages.length ? `Images 2–${1 + refImages.length} are colour swatches or texture samples for the changes below.\n` : "") +
-    `\nSelections (apply ALL — none optional):\n${changeLines.join("\n")}\n\n` +
-    `Requirements:\n` +
-    `- Every listed part MUST change; leave none in the original colour. When a part means the whole piece (e.g. "whole sofa"), recolour EVERY visible surface — body, seat and back cushions, armrests, side panels, loose pieces.\n` +
-    `- Recolour ONLY the listed part${many ? "s" : ""}; all other surfaces stay exactly as in image 1.\n` +
-    `- Match the swatch hue and lightness exactly; fully replace the old colour (no ghosting), applied like a painted/lacquered finish — a brand-new hue, but the underlying grain, surface relief and original shading stay visible.\n` +
-    `- Keep the original lighting, exposure, proportions, camera angle, framing and white background. Output only the edited product photo.`;
-
-  // Only slots 0 and 1 are used by the app (revolver thumbnail + placement use the first two
-  // images). Generate them via gpt-image-2; the old 75° overhead slots (2/3) are no longer made.
-  const results: (string | null)[] = [null, null, null, null];
-  for (const i of [0, 1]) {
-    const img = dataUrls[i];
-    if (!img) { onSlotReady?.(i, null); continue; }
-    try {
-      const prepared = await prepareProductImage(img, 1024, 1024, 0.92);
-      results[i] = await generateImage(prompt, [prepared, ...refImages], "auto").catch((err) => {
-        console.error(`generateVariant: slot ${i} failed:`, err instanceof Error ? err.message : err);
-        return null;
-      });
-      onSlotReady?.(i, results[i]);
-    } catch (err) {
-      console.error(`generateVariant: slot ${i} unexpected error:`, err instanceof Error ? err.message : err);
-      onSlotReady?.(i, null);
-    }
-  }
-  // Settle the unused slots so callers tracking completion don't wait forever.
-  onSlotReady?.(2, null);
-  onSlotReady?.(3, null);
-
-  return results;
-}
-
 export interface PlaceOptions {
   /** Show a table even though it doesn't seem to fit. */
   allowTight?: boolean;
   /**
    * Runs once the photo has passed all checks, just before the picture is made. Pays for it and
-   * returns the ticket. Only a signed-in shop can do without.
+   * returns the ticket. Only our own test page does without.
    */
   beforePicture?: () => Promise<string>;
 }

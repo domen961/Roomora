@@ -2,7 +2,7 @@ import { useParams } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { Camera, Download, ImageIcon, Loader2, AlertCircle, RefreshCw, RotateCcw, Share2 } from "lucide-react";
 import { putCapture, watchCapture } from "@/lib/captures";
-import { getProduct, getVariants, type ProductVariant } from "@/lib/db";
+import { getProduct } from "@/lib/db";
 import { placeInRoom } from "@/lib/gemini";
 import { openCamera, ROOM_PHOTO_SIZE, takePhoto } from "@/lib/camera";
 import { PhotoProblem } from "@/lib/photoProblem";
@@ -12,7 +12,6 @@ import { saveImage, shareImage } from "@/lib/saveImage";
 import { useKeepAwake } from "@/lib/keepAwake";
 import { t } from "@/lib/i18n";
 import Logo from "@/components/Logo";
-import VariantPicker from "@/components/VariantPicker";
 import type { Product } from "@/lib/products";
 
 type Phase = "idle" | "generating" | "result" | "error";
@@ -28,21 +27,11 @@ export default function CapturePage() {
 
   // Product (loaded when in direct mode)
   const [product,       setProduct]       = useState<Product | null>(null);
-  const [variants,      setVariants]      = useState<ProductVariant[]>([]);
-  const [variantIndex,  setVariantIndex]  = useState(0);   // 0 = base product
 
   useEffect(() => {
     if (!isDirectMode || !merchantId || !productId) return;
     getProduct(merchantId, productId)
-      .then((p) => {
-        if (p) {
-          setProduct(p);
-          // Load variants alongside product
-          getVariants(merchantId, productId)
-            .then(setVariants)
-            .catch(console.error);
-        }
-      })
+      .then((p) => { if (p) setProduct(p); })
       .catch(console.error);
   }, [isDirectMode, merchantId, productId]);
 
@@ -109,13 +98,8 @@ export default function CapturePage() {
         if (!paid) await checkGenPoint(merchantId);
         const beforePicture = async () => owedRef.current = paid ?? await buyTicket(merchantId);
 
-        // Use the selected variant's images, or the base product images if index 0
-        const activeImages = variantIndex === 0
-          ? product.images
-          : (variants[variantIndex - 1]?.images ?? product.images);
-
         const result = await placeInRoom(
-          activeImages,
+          product.images,
           photo,
           product.name,
           product.description,
@@ -371,16 +355,7 @@ export default function CapturePage() {
                 aria-label={t("takePhoto")}>
                 <Camera className="h-9 w-9 text-white" />
               </button>
-              {variants.length > 0 ? (
-                <VariantPicker
-                  base={{ name: product?.name ?? "", imageUrl: product?.images[0] ?? null }}
-                  variants={variants}
-                  selectedIndex={variantIndex}
-                  onSelect={setVariantIndex}
-                />
-              ) : (
-                <div className="w-14 h-14" />
-              )}
+              <div className="w-14 h-14" />
             </div>
             <p className="text-xs text-white/50">{t("naturalLight")}</p>
           </div>

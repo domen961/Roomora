@@ -23,7 +23,6 @@ const PER_VISITOR = {
   auto:    [[20, HOUR], [60, DAY]],     // shop pages read
 } as const;
 const PER_ACCOUNT = {
-  picture: [[40, DAY]],                 // colour variants, two pictures each
   reading: [[200, DAY]],                // product imports
 } as const;
 /** For the whole app, whoever asks. Change them in Vercel, without touching the code. */
@@ -96,17 +95,21 @@ async function passes(res: any, check: () => Promise<unknown>): Promise<boolean>
 export const visitorMayRead = (req: any, res: any, what: "reading" | "auto" = "reading") =>
   passes(res, () => count([...rows(`visitor:${what}:${visitor(req)}`, PER_VISITOR[what]), ...app("reading")]));
 
-/** Only for signed-in shops: product import, scanning for variants. */
+/** Only for signed-in shops: product import. */
 export const shopMayRead = (req: any, res: any) =>
   passes(res, async () => count([...rows(`account:reading:${await account(req)}`, PER_ACCOUNT.reading), ...app("reading")]));
 
-/** Our own test tools. Not counted per account, but the AI ones do count for the whole app. */
-export const superadminOnly = (req: any, res: any, usesAi: boolean) => passes(res, async () => {
+async function superadmin(req: any): Promise<void> {
   const { base, key } = setup(), id = await account(req);
   const found = await fetch(`${base}/rest/v1/merchants?id=eq.${id}&is_superadmin=is.true&select=id`,
     { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(6_000) });
   if (!found.ok) throw new Error(`merchants ${found.status}`);
   if (!(await found.json() as unknown[]).length) throw new Refused(403, "forbidden");
+}
+
+/** Our own test tools. Not counted per account, but the AI ones do count for the whole app. */
+export const superadminOnly = (req: any, res: any, usesAi: boolean) => passes(res, async () => {
+  await superadmin(req);
   if (usesAi) await count(app("reading"));
 });
 
@@ -122,17 +125,17 @@ export const buyTicket = (req: any, res: any, shop: string, ticket: string) => p
 });
 
 /**
- * One picture: paid with a ticket, or for a signed-in shop (colour variants).
+ * One picture: paid with a ticket, or made by a superadmin on our own test page.
  * Returns the refusal, or null when the picture may be made.
  */
 export async function refusePicture(req: any, ticket: unknown): Promise<{ status: number; error: string } | null> {
   try {
     if (ticket !== undefined) {
       if (!isTicket(ticket) || !(await rpc<boolean>("use_ticket", { p_ticket: ticket }))) throw new Refused(402, "no_ticket");
-      await count(app("picture"));
     } else {
-      await count([...rows(`account:picture:${await account(req)}`, PER_ACCOUNT.picture), ...app("picture")]);
+      await superadmin(req);
     }
+    await count(app("picture"));
     return null;
   } catch (err) {
     if (err instanceof Refused) return { status: err.status, error: err.message };

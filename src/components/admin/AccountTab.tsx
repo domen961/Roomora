@@ -304,7 +304,7 @@ export default function AccountTab({ user, merchantId }: Props) {
           </button>
         ) : (
           <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 flex flex-col gap-3">
-            <p className="text-xs text-destructive font-medium">{tr("This is permanent. All your products, variants, and data will be deleted.", "Tej operacji nie można cofnąć. Usuniemy wszystkie Twoje produkty, warianty i dane.")}</p>
+            <p className="text-xs text-destructive font-medium">{tr("This is permanent. All your products and data will be deleted.", "Tej operacji nie można cofnąć. Usuniemy wszystkie Twoje produkty i dane.")}</p>
             <p className="text-xs text-muted-foreground">{tr("Type ", "Wpisz ")}<strong className="text-foreground font-mono">DELETE</strong>{tr(" to confirm.", ", aby potwierdzić.")}</p>
             <div className="flex gap-2">
               <input

@@ -20,7 +20,6 @@ interface Props {
   onBack:                 () => void;
   onPhotoReady?:          (photo: string) => void;  // fires before processing — lets parent store room photo
   autoProcessPhoto?:      string;                    // if set, auto-process this photo on mount (regenerate)
-  productImagesOverride?: string[];                  // when a variant is selected, use these images instead of product.images
 }
 
 const isMobile =
@@ -30,7 +29,7 @@ const isMobile =
 
 type Phase = "idle" | "processing" | "error";
 
-export default function RoomStep({ product, merchantId, onResult, onBack, onPhotoReady, autoProcessPhoto, productImagesOverride }: Props) {
+export default function RoomStep({ product, merchantId, onResult, onBack, onPhotoReady, autoProcessPhoto }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -125,9 +124,8 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
         if (!paid) await checkGenPoint(merchantId);
         const beforePicture = async () => owedRef.current = paid ?? await buyTicket(merchantId);
 
-        const activeImages = productImagesOverride ?? product.images;
         const result = await placeInRoom(
-          activeImages, roomPhoto, product.name, product.description,
+          product.images, roomPhoto, product.name, product.description,
           { length_cm: product.length_cm ?? undefined, width_cm: product.width_cm ?? undefined, height_cm: product.height_cm ?? undefined },
           product.category,
           { allowTight, beforePicture },
@@ -150,7 +148,7 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
         setPhase("error");
       }
     },
-    [product, onResult, merchantId, productImagesOverride]
+    [product, onResult, merchantId]
   );
 
   const handleCapture = useCallback(() => {
