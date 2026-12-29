@@ -17,10 +17,10 @@ export default async function handler(req: any, res: any) {
   { const _o=String(req.headers.origin||req.headers.referer||""); let _h=""; try{_h=new URL(_o).host.toLowerCase();}catch{} if(!_h||_h!==String(req.headers.host||"").toLowerCase()){res.status(403).json({error:"forbidden"});return;} }
   if (!(await superadminOnly(req, res, false))) return;
 
+  if (req.body?.action === "test-alert") return res.json({ sent: await testAlert() });
+
   const gate = process.env.HARNESS_TOKEN?.trim();
   if (gate && req.headers["x-harness-token"] !== gate) return res.status(403).json({ error: "forbidden" });
-
-  if (req.body?.action === "test-alert") return res.json({ sent: await testAlert() });
 
   const { path, dataUrl } = req.body as { path: string; dataUrl: string };
   if (!path || !dataUrl) return res.status(400).json({ error: "Missing path or dataUrl" });

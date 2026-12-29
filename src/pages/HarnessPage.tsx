@@ -198,16 +198,6 @@ export default function HarnessPage() {
 
   const stop = () => { cancelRef.current = true; };
 
-  const [alertNote, setAlertNote] = useState("Send test alert");
-  const testAlert = async () => {
-    setAlertNote("Sending…");
-    const sent = await fetch("/api/harness-save", {
-      method: "POST", headers: { "Content-Type": "application/json", ...await authHeader() },
-      body: JSON.stringify({ action: "test-alert" }),
-    }).then((r) => r.json()).then((a) => a?.sent === true).catch(() => false);
-    setAlertNote(sent ? "Sent — check your phone" : "Not sent — is ALERT_URL set in Vercel?");
-  };
-
   // Deterministic autostart: /harness?run=1&runs=1&product=<id> kicks off on load with no
   // clicking (robust for automated/remote runs). Fires once when rooms + products are ready.
   const autoStarted = useRef(false);
@@ -295,7 +285,6 @@ export default function HarnessPage() {
                 Run all ({rooms.length * runs})
               </button>
             : <button onClick={stop} className="bg-red-600 hover:bg-red-500 rounded px-4 py-2 text-sm">Stop</button>}
-          <button onClick={testAlert} className="bg-neutral-700 hover:bg-neutral-600 rounded px-4 py-2 text-sm">{alertNote}</button>
           {cells.some((c) => c.result) && !running &&
             <button onClick={downloadAll} className="bg-neutral-700 hover:bg-neutral-600 rounded px-4 py-2 text-sm">Download all</button>}
           {progress.total > 0 &&

@@ -8,6 +8,7 @@ import VariantCreator from "./VariantCreator";
 import CatalogGrid from "./CatalogGrid";
 import EmbedSetup from "./EmbedSetup";
 import AccountTab from "./AccountTab";
+import TestAlert from "./TestAlert";
 import { useAuth } from "@/hooks/useAuth";
 import {
   getProducts, deleteProduct, getAllMerchants,
@@ -348,6 +349,7 @@ export default function AdminPage() {
           {!inForm && tab === "stats" && isSuperadmin && (
             <div className="flex flex-col gap-6">
               <h1 className="text-2xl text-foreground">Usage statistics</h1>
+              <TestAlert />
 
               <div className="flex gap-6 flex-col lg:flex-row">
                 {/* Merchant list */}
