@@ -81,8 +81,8 @@ export default function LandingPage() {
           </div>
           <figure className="flex flex-col gap-3">
             <BeforeAfter
-              before={PHOTOS ? <img src={PHOTOS.before} alt={tr("A room with the old sofa", "Pokój ze starą sofą")} /> : <RoomScene sofa="old" className="h-full w-full" />}
-              after={PHOTOS ? <img src={PHOTOS.after} alt={tr("The same room with the new sofa", "Ten sam pokój z nową sofą")} /> : <RoomScene sofa="new" className="h-full w-full" />}
+              before={PHOTOS ? <img src={PHOTOS.before} alt={tr("A room with the old sofa", "Pokój ze starą sofą")} /> : <RoomScene sofa="old" close className="h-full w-full" />}
+              after={PHOTOS ? <img src={PHOTOS.after} alt={tr("The same room with the new sofa", "Ten sam pokój z nową sofą")} /> : <RoomScene sofa="new" close className="h-full w-full" />}
             />
             <figcaption className="text-sm text-muted-foreground">
               {tr("Drag to compare.", "Przesuń, aby porównać.")}{!PHOTOS && tr(" This is a drawn example.", " To przykład w formie rysunku.")}

@@ -1,5 +1,6 @@
-/** A drawn living room with an old or a new sofa. Stands in for real before/after photos. */
-export default function RoomScene({ sofa, view = "0 0 960 640", className = "" }: { sofa: "old" | "new"; view?: string; className?: string }) {
+/** `close` puts the sofa large in the middle and moves the things around it into the frame.
+ *  A drawn living room with an old or a new sofa. Stands in for real before/after photos. */
+export default function RoomScene({ sofa, close = false, view = close ? "250 184 680 453" : "0 0 960 640", className = "" }: { sofa: "old" | "new"; close?: boolean; view?: string; className?: string }) {
   return (
     <svg viewBox={view} preserveAspectRatio="xMidYMid slice" aria-hidden="true" className={`block ${className}`}>
       {/* Wall and floor */}
@@ -27,6 +28,7 @@ export default function RoomScene({ sofa, view = "0 0 960 640", className = "" }
       <path d="M210 474 420 474 520 600 230 600Z" fill="#fff3d6" opacity=".22" />
 
       {/* Pictures */}
+      <g transform={close ? "translate(590 296) scale(.66) translate(-592 -244)" : undefined}>
       <rect x="470" y="92" width="122" height="152" fill="#3c322a" />
       <rect x="478" y="100" width="106" height="136" fill="#f4eee3" />
       <path d="M494 220c0-60 24-92 40-92s38 32 38 92Z" fill="#c8643c" />
@@ -34,6 +36,7 @@ export default function RoomScene({ sofa, view = "0 0 960 640", className = "" }
       <rect x="616" y="116" width="98" height="128" fill="#3c322a" />
       <rect x="624" y="124" width="82" height="112" fill="#f4eee3" />
       <path d="M665 222c-4-40-2-60 0-84M665 196c-20-4-26-20-26-32 18 2 26 14 26 32ZM665 178c18-4 26-18 26-32-18 4-26 14-26 32Z" fill="#5d7f62" stroke="#5d7f62" strokeWidth="3" />
+      </g>
 
       {/* Rug */}
       <ellipse cx="560" cy="566" rx="330" ry="46" fill="#7d5733" opacity=".35" />
@@ -41,11 +44,14 @@ export default function RoomScene({ sofa, view = "0 0 960 640", className = "" }
       <ellipse cx="556" cy="560" rx="296" ry="36" fill="none" stroke="#cdbda5" strokeWidth="4" />
 
       {/* Lamp */}
+      <g transform={close ? "translate(0 38)" : undefined}>
       <ellipse cx="878" cy="500" rx="38" ry="8" fill="#6b4a2b" opacity=".5" />
       <path d="M876 226v270" stroke="#2f2a26" strokeWidth="6" />
       <ellipse cx="876" cy="497" rx="30" ry="6" fill="#2f2a26" />
       <path d="M838 236 852 160h48l14 76Z" fill="#f6e3b8" />
       <path d="M876 160h24l14 76h-38Z" fill="#e8cd93" />
+
+      </g>
 
       {sofa === "old" ? <OldSofa /> : <NewSofa />}
 

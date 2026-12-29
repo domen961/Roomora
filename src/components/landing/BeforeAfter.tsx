@@ -4,14 +4,14 @@ import { tr } from "@/lib/i18n";
 
 /** Two pictures of the same room, one over the other. Drag, tap or use the arrow keys. */
 export default function BeforeAfter({ before, after }: { before: ReactNode; after: ReactNode }) {
-  const [at, setAt] = useState(46);
+  const [at, setAt] = useState(50);
   return (
     <div className="relative aspect-[4/3] sm:aspect-[3/2] w-full overflow-hidden rounded-lg select-none [&_img]:h-full [&_img]:w-full [&_img]:object-cover">
       <div className="absolute inset-0">{after}</div>
       <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - at}% 0 0)` }}>{before}</div>
 
-      <span className={`absolute left-3 top-3 rounded bg-black/70 px-2.5 py-1 text-sm text-white transition-opacity ${at < 16 ? "opacity-0" : ""}`}>{tr("Before", "Przed")}</span>
-      <span className={`absolute right-3 top-3 rounded bg-primary px-2.5 py-1 text-sm font-medium text-primary-foreground transition-opacity ${at > 86 ? "opacity-0" : ""}`}>{tr("After", "Po")}</span>
+      <span className={`absolute left-3 bottom-3 rounded bg-black/70 px-2.5 py-1 text-sm text-white transition-opacity ${at < 16 ? "opacity-0" : ""}`}>{tr("Before", "Przed")}</span>
+      <span className={`absolute right-3 bottom-3 rounded bg-primary px-2.5 py-1 text-sm font-medium text-primary-foreground transition-opacity ${at > 86 ? "opacity-0" : ""}`}>{tr("After", "Po")}</span>
 
       <input
         type="range" min={0} max={100} value={at}
