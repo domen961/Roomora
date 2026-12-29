@@ -40,7 +40,7 @@ export default function TryPage() {
   }, []);
 
   useEffect(() => {
-    if (!shopId || !productId) { setError("Invalid link."); setPhase("error"); return; }
+    if (!shopId || !productId) { setError(t("productUnavailable")); setPhase("error"); return; }
 
     let stale = false;
     const load: Promise<Product | null> = pageUrl

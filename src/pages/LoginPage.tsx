@@ -4,6 +4,9 @@ import { Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Logo from "@/components/Logo";
 import { supabase } from "@/lib/supabase";
+import { tr } from "@/lib/i18n";
+import { loginError } from "@/lib/messagesPl";
+import LangSwitch from "@/components/LangSwitch";
 
 type Mode = "login" | "register" | "forgot";
 
@@ -63,7 +66,7 @@ export default function LoginPage() {
         navigate("/admin");
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(loginError(err));
     } finally {
       setLoading(false);
     }
@@ -98,7 +101,7 @@ export default function LoginPage() {
         <div className="flex flex-col items-center gap-3">
           <Logo className="h-10" />
           <p className="text-xs uppercase tracking-widest text-muted-foreground">
-            {mode === "login" ? "Sign in to your account" : mode === "register" ? "Create your account" : "Reset your password"}
+            {mode === "login" ? tr("Sign in to your account", "Zaloguj się na swoje konto") : mode === "register" ? tr("Create your account", "Załóż konto") : tr("Reset your password", "Zmień hasło")}
           </p>
         </div>
 
@@ -107,20 +110,20 @@ export default function LoginPage() {
           <div className="rounded-lg border border-primary/30 bg-primary/10 px-4 py-3 flex flex-col gap-2">
             <div className="flex items-center gap-2 text-sm font-medium text-foreground">
               <Mail className="h-4 w-4 text-primary flex-shrink-0" />
-              Check your inbox
+              {tr("Check your inbox", "Sprawdź swoją skrzynkę")}
             </div>
             <p className="text-xs text-muted-foreground">
-              We sent a verification link to <strong>{email}</strong>. Click it to activate your account before signing in.
+              {tr("We sent a verification link to ", "Wysłaliśmy link weryfikacyjny na adres ")}<strong>{email}</strong>{tr(". Click it to activate your account before signing in.", ". Kliknij go, aby aktywować konto przed zalogowaniem.")}
             </p>
             {resendSent ? (
-              <p className="text-xs text-primary">Verification email resent ✓</p>
+              <p className="text-xs text-primary">{tr("Verification email resent ✓", "Wysłaliśmy link ponownie ✓")}</p>
             ) : (
               <button
                 onClick={handleResendVerification}
                 disabled={resending}
                 className="text-xs text-primary/80 hover:text-primary underline text-left w-fit"
               >
-                {resending ? "Sending…" : "Resend verification email"}
+                {resending ? tr("Sending…", "Wysyłam…") : tr("Resend verification email", "Wyślij link ponownie")}
               </button>
             )}
           </div>
@@ -131,10 +134,10 @@ export default function LoginPage() {
           <div className="rounded-lg border border-primary/30 bg-primary/10 px-4 py-3 flex flex-col gap-2">
             <div className="flex items-center gap-2 text-sm font-medium text-foreground">
               <Mail className="h-4 w-4 text-primary flex-shrink-0" />
-              Check your inbox
+              {tr("Check your inbox", "Sprawdź swoją skrzynkę")}
             </div>
             <p className="text-xs text-muted-foreground">
-              If <strong>{email}</strong> has a Vistoom account, we've sent it a link to choose a new password.
+              {tr("If ", "Jeśli ")}<strong>{email}</strong>{tr(" has a Vistoom account, we've sent it a link to choose a new password.", " ma konto w Vistoom, wysłaliśmy na ten adres link do ustawienia nowego hasła.")}
             </p>
           </div>
         )}
@@ -157,13 +160,13 @@ export default function LoginPage() {
               <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
             </svg>
           )}
-          Continue with Google
+          {tr("Continue with Google", "Kontynuuj z Google")}
         </button>
 
         {/* Divider */}
         <div className="flex items-center gap-3">
           <div className="flex-1 h-px bg-border" />
-          <span className="text-xs text-muted-foreground">or</span>
+          <span className="text-xs text-muted-foreground">{tr("or", "lub")}</span>
           <div className="flex-1 h-px bg-border" />
         </div>
 
@@ -175,7 +178,7 @@ export default function LoginPage() {
           {mode === "register" && (
             <input
               type="text"
-              placeholder="Shop name (optional)"
+              placeholder={tr("Shop name (optional)", "Nazwa sklepu (opcjonalnie)")}
               value={shopName}
               onChange={(e) => setShopName(e.target.value)}
               className="rounded-md border border-input bg-card px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
@@ -183,7 +186,7 @@ export default function LoginPage() {
           )}
           <input
             type="email"
-            placeholder="Email"
+            placeholder={tr("Email", "E-mail")}
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -192,7 +195,7 @@ export default function LoginPage() {
           {mode !== "forgot" && (
           <input
             type="password"
-            placeholder="Password"
+            placeholder={tr("Password", "Hasło")}
             required
             minLength={6}
             value={password}
@@ -206,26 +209,27 @@ export default function LoginPage() {
               onClick={() => switchMode("forgot")}
               className="text-xs text-muted-foreground hover:text-foreground underline w-fit self-end"
             >
-              Forgot password?
+              {tr("Forgot password?", "Nie pamiętasz hasła?")}
             </button>
           )}
           {error && <p className="text-xs text-destructive">{error}</p>}
           <Button type="submit" disabled={loading} className="gap-2">
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-            {mode === "login" ? "Sign in" : mode === "register" ? "Create account" : "Send reset link"}
+            {mode === "login" ? tr("Sign in", "Zaloguj się") : mode === "register" ? tr("Create account", "Załóż konto") : tr("Send reset link", "Wyślij link")}
           </Button>
         </form>
         )}
 
         <p className="text-center text-xs text-muted-foreground">
-          {mode === "login" ? "Don't have an account?" : mode === "register" ? "Already have an account?" : "Remembered it?"}{" "}
+          {mode === "login" ? tr("Don't have an account?", "Nie masz konta?") : mode === "register" ? tr("Already have an account?", "Masz już konto?") : tr("Remembered it?", "Hasło się przypomniało?")}{" "}
           <button
             onClick={() => switchMode(mode === "login" ? "register" : "login")}
             className="text-foreground underline hover:no-underline"
           >
-            {mode === "login" ? "Register" : "Sign in"}
+            {mode === "login" ? tr("Register", "Zarejestruj się") : tr("Sign in", "Zaloguj się")}
           </button>
         </p>
+        <div className="flex justify-center"><LangSwitch /></div>
       </div>
     </div>
   );

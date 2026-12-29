@@ -63,7 +63,7 @@ export default function ResultStep({ result, productName, category, merchantId, 
   if (isMobile) {
     return (
       <div className="relative w-full bg-background overflow-hidden" style={{ height: "100dvh" }}>
-        <img src={shown} alt={`${productName} placed in room`}
+        <img src={shown} alt={`${productName} ${t("inYourRoom")}`}
           className="absolute inset-0 w-full h-full object-contain" />
         {fixing && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/50">
@@ -80,7 +80,7 @@ export default function ResultStep({ result, productName, category, merchantId, 
           <button onClick={handleShare}
             className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-sm border border-white/30
                        flex items-center justify-center active:scale-95 transition-transform shadow-lg"
-            aria-label="Share">
+            aria-label={t("share")}>
             <Share2 className="h-5 w-5 text-white" />
           </button>
         </div>
@@ -156,7 +156,7 @@ export default function ResultStep({ result, productName, category, merchantId, 
         <div className="relative flex justify-center">
           <img
             src={shown}
-            alt={`${productName} placed in room`}
+            alt={`${productName} ${t("inYourRoom")}`}
             className="mx-auto max-h-[72vh] w-auto max-w-full rounded-xl border border-border object-contain shadow-[var(--shadow-md)]"
           />
           {fixing && (
@@ -215,7 +215,7 @@ export default function ResultStep({ result, productName, category, merchantId, 
         )}
 
         <p className="text-xs text-muted-foreground text-center">
-          {t("poweredBy")} <span className="font-medium text-foreground">Vistoom</span> &amp; AI
+          {t("poweredBy")} <span className="font-medium text-foreground">Vistoom</span> {"& AI"}
         </p>
       </main>
     </div>

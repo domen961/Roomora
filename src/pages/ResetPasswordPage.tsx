@@ -4,6 +4,8 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Logo from "@/components/Logo";
 import { supabase } from "@/lib/supabase";
+import { tr } from "@/lib/i18n";
+import { loginError } from "@/lib/messagesPl";
 
 type Status = "checking" | "ready" | "invalid";
 
@@ -33,7 +35,7 @@ export default function ResetPasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password !== confirm) { setError("Passwords don't match"); return; }
+    if (password !== confirm) { setError(tr("Passwords don't match", "Hasła nie są takie same")); return; }
     setError("");
     setSaving(true);
     try {
@@ -41,7 +43,7 @@ export default function ResetPasswordPage() {
       if (error) throw error;
       navigate("/admin", { replace: true });
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(loginError(err));
       setSaving(false);
     }
   };
@@ -51,7 +53,7 @@ export default function ResetPasswordPage() {
       <div className="w-full max-w-sm flex flex-col gap-6">
         <div className="flex flex-col items-center gap-3">
           <Logo className="h-10" />
-          <p className="text-xs uppercase tracking-widest text-muted-foreground">Choose a new password</p>
+          <p className="text-xs uppercase tracking-widest text-muted-foreground">{tr("Choose a new password", "Ustaw nowe hasło")}</p>
         </div>
 
         {status === "checking" && (
@@ -61,10 +63,10 @@ export default function ResetPasswordPage() {
         {status === "invalid" && (
           <div className="flex flex-col items-center gap-4 text-center">
             <p className="text-sm text-muted-foreground">
-              This reset link is invalid or has expired. Request a new one from the sign-in page.
+              {tr("This reset link is invalid or has expired. Request a new one from the sign-in page.", "Ten link jest nieprawidłowy lub wygasł. Poproś o nowy na stronie logowania.")}
             </p>
             <Link to="/login" className="text-xs text-foreground underline hover:no-underline">
-              Back to sign in
+              {tr("Back to sign in", "Wróć do logowania")}
             </Link>
           </div>
         )}
@@ -73,7 +75,7 @@ export default function ResetPasswordPage() {
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <input
               type="password"
-              placeholder="New password"
+              placeholder={tr("New password", "Nowe hasło")}
               autoComplete="new-password"
               required
               minLength={6}
@@ -83,7 +85,7 @@ export default function ResetPasswordPage() {
             />
             <input
               type="password"
-              placeholder="Confirm new password"
+              placeholder={tr("Confirm new password", "Powtórz nowe hasło")}
               autoComplete="new-password"
               required
               minLength={6}
@@ -94,7 +96,7 @@ export default function ResetPasswordPage() {
             {error && <p className="text-xs text-destructive">{error}</p>}
             <Button type="submit" disabled={saving} className="gap-2">
               {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              Save new password
+              {tr("Save new password", "Zapisz nowe hasło")}
             </Button>
           </form>
         )}

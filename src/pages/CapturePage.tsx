@@ -216,7 +216,7 @@ export default function CapturePage() {
       shareImage(resultImage, filename, product?.name ? `${product.name} ${t("inYourRoom")}` : t("heresRoom"));
     return (
       <div className="relative w-full bg-background overflow-hidden" style={{ height: "100dvh" }}>
-        <img src={resultImage} alt="Your room with the furniture"
+        <img src={resultImage} alt={t("roomWithFurniture")}
           className="absolute inset-0 w-full h-full object-contain" />
         <div className="absolute bottom-0 left-0 right-0 h-48 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
         <div className="absolute top-8 left-0 right-0 flex items-center justify-between px-6">
@@ -225,7 +225,7 @@ export default function CapturePage() {
           <button onClick={handleShare}
             className="w-10 h-10 rounded-full bg-white/20 backdrop-blur-sm border border-white/30
                        flex items-center justify-center active:scale-95 transition-transform shadow-lg"
-            aria-label="Share">
+            aria-label={t("share")}>
             <Share2 className="h-5 w-5 text-white" />
           </button>
         </div>
@@ -374,12 +374,12 @@ export default function CapturePage() {
             <div className="flex items-center justify-center gap-8">
               <button onClick={() => galleryInputRef.current?.click()}
                 className="w-14 h-14 rounded-full border-2 border-white/60 bg-white/10 backdrop-blur-sm flex items-center justify-center active:scale-95 transition-transform shadow-lg"
-                aria-label="Choose from gallery">
+                aria-label={t("chooseGallery")}>
                 <ImageIcon className="h-6 w-6 text-white" />
               </button>
               <button onClick={handleCapture}
                 className="w-20 h-20 rounded-full border-4 border-white bg-white/20 backdrop-blur-sm flex items-center justify-center active:scale-95 transition-transform shadow-lg"
-                aria-label="Take photo">
+                aria-label={t("takePhoto")}>
                 <Camera className="h-9 w-9 text-white" />
               </button>
               {variants.length > 0 ? (

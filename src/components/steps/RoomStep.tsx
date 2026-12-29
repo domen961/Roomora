@@ -10,7 +10,7 @@ import { checkGenPoint, ticketFor, ticketOf } from "@/lib/quota";
 import { NoPicture, shopperText } from "@/lib/refusal";
 import { putCapture, watchCapture } from "@/lib/captures";
 import { useKeepAwake } from "@/lib/keepAwake";
-import { t } from "@/lib/i18n";
+import { lang, t } from "@/lib/i18n";
 import Logo from "@/components/Logo";
 
 interface Props {
@@ -53,7 +53,7 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
 
   // Include merchantId + productId so the phone can call Gemini directly
   const captureUrl = useMemo(
-    () => `${window.location.origin}/capture/${token}/${merchantId}/${product.id}`,
+    () => `${window.location.origin}/capture/${token}/${merchantId}/${product.id}?lang=${lang}`,
     [token, merchantId, product.id]
   );
   const isLocalhost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
@@ -96,7 +96,7 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
       } catch (err: unknown) {
         if (cancelled) return;
         const name = (err as { name?: string })?.name;
-        setErrorMsg(name === "NotAllowedError" ? "Camera access denied." : `Camera error: ${name}`);
+        setErrorMsg(t(name === "NotAllowedError" ? "cameraDenied" : "cameraFailed"));
         setPhase("error");
       }
     })();
@@ -253,14 +253,14 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   className="w-14 h-14 rounded-full border-2 border-white/60 bg-white/10 backdrop-blur-sm flex items-center justify-center active:scale-95 transition-transform shadow-lg"
-                  aria-label="Choose from gallery"
+                  aria-label={t("chooseGallery")}
                 >
                   <ImageIcon className="h-6 w-6 text-white" />
                 </button>
                 <button
                   onClick={handleCapture}
                   className="w-20 h-20 rounded-full border-4 border-white bg-white/20 backdrop-blur-sm flex items-center justify-center active:scale-95 transition-transform shadow-lg"
-                  aria-label="Take photo"
+                  aria-label={t("takePhoto")}
                 >
                   <Camera className="h-9 w-9 text-white" />
                 </button>

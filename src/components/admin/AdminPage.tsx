@@ -17,15 +17,24 @@ import {
 } from "@/lib/db";
 import { supabase } from "@/lib/supabase";
 import type { Product } from "@/lib/products";
+import { tr } from "@/lib/i18n";
+import LangSwitch from "@/components/LangSwitch";
 
 type Tab  = "catalog" | "embed" | "stats" | "account";
 type View = "catalog" | "add" | "edit";
 
+const TAB_LABELS: Record<Tab, string> = {
+  catalog: tr("catalog", "katalog"),
+  embed:   tr("embed", "integracja"),
+  stats:   tr("stats", "statystyki"),
+  account: tr("account", "konto"),
+};
+
 const TIER_LABELS: Record<string, string> = {
-  free:  "Free",
-  tier1: "Tier 1",
-  tier2: "Tier 2",
-  tier3: "Custom",
+  free:  tr("Free", "Darmowy"),
+  tier1: tr("Tier 1", "Starter"),
+  tier2: tr("Tier 2", "Pro"),
+  tier3: tr("Custom", "Indywidualny"),
 };
 const TIER_OPTIONS = ["free", "tier1", "tier2", "tier3"] as const;
 
@@ -102,7 +111,7 @@ export default function AdminPage() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Delete this product?")) return;
+    if (!confirm(tr("Delete this product?", "Usunąć ten produkt?"))) return;
     await deleteProduct(activeMerchantId, id);
     setProducts((prev) => prev.filter((p) => p.id !== id));
   };
@@ -189,27 +198,27 @@ export default function AdminPage() {
       <div className="min-h-screen flex flex-col">
 
         {/* ── Header ── */}
-        <header className="border-b border-border px-6 py-3 flex items-center gap-4">
+        <header className="border-b border-border px-6 py-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <Logo className="h-7" />
           <span className="text-xs border border-border rounded px-2 py-0.5 text-muted-foreground uppercase tracking-widest">
-            Admin
+            {tr("Admin", "Panel")}
           </span>
           <div className="flex-1" />
 
           {/* Gen Points balance chip */}
           {balance !== null && (
-            <span className={`text-xs rounded-full px-2.5 py-1 font-medium border ${
+            <span className={`text-xs whitespace-nowrap rounded-full px-2.5 py-1 font-medium border ${
               balance <= 5
                 ? "border-destructive/30 bg-destructive/10 text-destructive"
                 : "border-border bg-card text-muted-foreground"
             }`}>
-              {balance} pts{tier === "tier3" ? " · Custom" : ""}
+              {balance} {tr("pts", "pkt")}{tier === "tier3" ? tr(" · Custom", " · Indywidualny") : ""}
             </span>
           )}
 
           {isSuperadmin && merchants.length > 0 && (
             <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">Viewing:</span>
+              <span className="text-xs text-muted-foreground">{tr("Viewing:", "Sklep:")}</span>
               <select
                 value={activeMerchantId}
                 onChange={(e) => setActiveMerchantId(e.target.value)}
@@ -224,31 +233,32 @@ export default function AdminPage() {
             </div>
           )}
 
+          <LangSwitch />
           <Link to="/" className="text-xs text-muted-foreground hover:text-foreground transition-colors">
-            ← App
+            {tr("← App", "← Strona główna")}
           </Link>
           <button
             onClick={handleSignOut}
             className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
-            <LogOut className="h-3.5 w-3.5" />Sign out
+            <LogOut className="h-3.5 w-3.5" />{tr("Sign out", "Wyloguj")}
           </button>
         </header>
 
         {/* ── Tabs (hidden while in form view) ── */}
         {!inForm && (
-          <div className="border-b border-border px-6 flex gap-0">
+          <div className="border-b border-border px-2 sm:px-6 flex gap-0 overflow-x-auto">
             {(["catalog", "embed", ...(isSuperadmin ? ["stats"] : []), "account"] as Tab[]).map((t) => (
               <button
                 key={t}
                 onClick={() => { setTab(t); setView("catalog"); setEditingProduct(null); }}
-                className={`px-4 py-3 text-xs uppercase tracking-widest border-b-2 transition-colors capitalize ${
+                className={`px-3 sm:px-4 py-3 text-xs uppercase tracking-widest border-b-2 transition-colors capitalize ${
                   tab === t
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {t}
+                {TAB_LABELS[t]}
               </button>
             ))}
           </div>
@@ -258,12 +268,12 @@ export default function AdminPage() {
         {!isSuperadmin && shopName === null && (
           <div className="border-b border-primary/20 bg-primary/5 px-6 py-3 flex items-center gap-3 flex-wrap">
             <p className="text-xs text-foreground font-medium flex-shrink-0">
-              👋 What's your shop name?
+              {tr("👋 What's your shop name?", "👋 Jak nazywa się Twój sklep?")}
             </p>
             <div className="flex items-center gap-2 flex-1 min-w-0">
               <input
                 type="text"
-                placeholder="e.g. TC Meble, Studio Sofa…"
+                placeholder={tr("e.g. TC Meble, Studio Sofa…", "np. Studio Sofa, Dom Mebli…")}
                 value={shopNameInput}
                 onChange={(e) => setShopNameInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") handleSaveShopName(); }}
@@ -278,7 +288,7 @@ export default function AdminPage() {
                            text-xs font-medium text-foreground transition-colors
                            disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 flex-shrink-0"
               >
-                {shopNameSaving ? <><Loader2 className="h-3 w-3 animate-spin" />Saving…</> : "Save"}
+                {shopNameSaving ? <><Loader2 className="h-3 w-3 animate-spin" />{tr("Saving…", "Zapisuję…")}</> : tr("Save", "Zapisz")}
               </button>
             </div>
           </div>
@@ -296,14 +306,14 @@ export default function AdminPage() {
                   className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  Back to catalog
+                  {tr("Back to catalog", "Wróć do katalogu")}
                 </button>
               </div>
 
               <div className={`flex gap-6 ${view === "edit" ? "flex-col lg:flex-row" : "flex-col"}`}>
                 <div className="rounded-lg border border-border bg-card p-6 lg:max-w-lg w-full">
                   <h2 className="text-base font-medium mb-5">
-                    {view === "edit" && editingProduct ? `Edit — ${editingProduct.name}` : "New product"}
+                    {view === "edit" && editingProduct ? `${tr("Edit", "Edycja")} — ${editingProduct.name}` : tr("New product", "Nowy produkt")}
                   </h2>
                   <ProductForm
                     key={editingProduct?.id ?? "new"}
@@ -327,13 +337,13 @@ export default function AdminPage() {
           {!inForm && tab === "catalog" && (
             <div className="flex flex-col gap-6">
               <div className="flex items-center justify-between">
-                <h1 className="text-2xl text-foreground">Product catalog</h1>
+                <h1 className="text-2xl text-foreground">{tr("Product catalog", "Katalog produktów")}</h1>
                 <Button onClick={() => { setEditingProduct(null); setView("add"); }} size="sm" className="gap-2">
-                  <Plus className="h-4 w-4" />Add product
+                  <Plus className="h-4 w-4" />{tr("Add product", "Dodaj produkt")}
                 </Button>
               </div>
               {productsLoading ? (
-                <p className="text-sm text-muted-foreground">Loading…</p>
+                <p className="text-sm text-muted-foreground">{tr("Loading…", "Wczytuję…")}</p>
               ) : (
                 <CatalogGrid products={products} onDelete={handleDelete} onEdit={(p) => { setEditingProduct(p); setView("edit"); }} />
               )}
@@ -348,7 +358,7 @@ export default function AdminPage() {
           {/* ── STATS TAB (superadmin only) ── */}
           {!inForm && tab === "stats" && isSuperadmin && (
             <div className="flex flex-col gap-6">
-              <h1 className="text-2xl text-foreground">Usage statistics</h1>
+              <h1 className="text-2xl text-foreground">{tr("Usage statistics", "Statystyki")}</h1>
               <TestAlert />
 
               <div className="flex gap-6 flex-col lg:flex-row">
@@ -358,9 +368,9 @@ export default function AdminPage() {
                     <table className="w-full text-xs">
                       <thead>
                         <tr className="border-b border-border bg-secondary/30">
-                          <th className="text-left px-4 py-2.5 text-muted-foreground font-medium">Shop</th>
-                          <th className="text-left px-4 py-2.5 text-muted-foreground font-medium">Tier</th>
-                          <th className="text-right px-4 py-2.5 text-muted-foreground font-medium">Balance</th>
+                          <th className="text-left px-4 py-2.5 text-muted-foreground font-medium">{tr("Shop", "Sklep")}</th>
+                          <th className="text-left px-4 py-2.5 text-muted-foreground font-medium">{tr("Tier", "Plan")}</th>
+                          <th className="text-right px-4 py-2.5 text-muted-foreground font-medium">{tr("Balance", "Punkty")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -378,7 +388,7 @@ export default function AdminPage() {
                           </tr>
                         ))}
                         {merchants.length === 0 && (
-                          <tr><td colSpan={3} className="px-4 py-6 text-center text-muted-foreground">No merchants yet</td></tr>
+                          <tr><td colSpan={3} className="px-4 py-6 text-center text-muted-foreground">{tr("No merchants yet", "Nie ma jeszcze sklepów")}</td></tr>
                         )}
                       </tbody>
                     </table>
@@ -398,20 +408,20 @@ export default function AdminPage() {
                         <>
                           <div className="grid grid-cols-2 gap-2 text-xs">
                             <div className="rounded border border-border p-2">
-                              <p className="text-muted-foreground">Balance</p>
+                              <p className="text-muted-foreground">{tr("Balance", "Punkty")}</p>
                               <p className="text-foreground font-semibold text-sm mt-0.5">
                                 {selectedMerchantStats.balance}
                               </p>
                             </div>
                             <div className="rounded border border-border p-2">
-                              <p className="text-muted-foreground">Used (month)</p>
+                              <p className="text-muted-foreground">{tr("Used (month)", "Wykorzystane (mies.)")}</p>
                               <p className="text-foreground font-semibold text-sm mt-0.5">{selectedMerchantStats.usedThisMonth}</p>
                             </div>
                           </div>
 
                           {/* Change tier */}
                           <div className="flex flex-col gap-1">
-                            <label className="text-[10px] text-muted-foreground uppercase tracking-widest">Subscription tier</label>
+                            <label className="text-[10px] text-muted-foreground uppercase tracking-widest">{tr("Subscription tier", "Plan")}</label>
                             <div className="flex items-center gap-2">
                               <select
                                 value={selectedMerchantStats.tier}
@@ -429,7 +439,7 @@ export default function AdminPage() {
 
                           {/* Grant points */}
                           <div className="flex flex-col gap-1.5">
-                            <label className="text-[10px] text-muted-foreground uppercase tracking-widest">Grant points</label>
+                            <label className="text-[10px] text-muted-foreground uppercase tracking-widest">{tr("Grant points", "Dodaj punkty")}</label>
                             <div className="flex gap-2">
                               <input
                                 type="number"
@@ -440,7 +450,7 @@ export default function AdminPage() {
                               />
                               <input
                                 type="text"
-                                placeholder="Note (optional)"
+                                placeholder={tr("Note (optional)", "Notatka (opcjonalnie)")}
                                 value={grantNote}
                                 onChange={(e) => setGrantNote(e.target.value)}
                                 className="flex-1 rounded border border-input bg-background text-xs px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-ring"
@@ -452,11 +462,11 @@ export default function AdminPage() {
                               className="rounded border border-primary bg-primary/10 hover:bg-primary/20 px-3 py-1.5 text-xs font-medium text-foreground transition-colors disabled:opacity-40 flex items-center justify-center gap-2"
                             >
                               {grantLoading ? (
-                                <><Loader2 className="h-3 w-3 animate-spin" />Granting…</>
+                                <><Loader2 className="h-3 w-3 animate-spin" />{tr("Granting…", "Dodaję…")}</>
                               ) : grantDone ? (
-                                <><Check className="h-3 w-3 text-primary" />Granted</>
+                                <><Check className="h-3 w-3 text-primary" />{tr("Granted", "Dodano")}</>
                               ) : (
-                                "Grant points"
+                                tr("Grant points", "Dodaj punkty")
                               )}
                             </button>
                           </div>
@@ -466,7 +476,7 @@ export default function AdminPage() {
                           {/* Transaction log */}
                           {selectedMerchantStats.transactions.length > 0 && (
                             <div className="flex flex-col gap-1">
-                              <p className="text-[10px] text-muted-foreground uppercase tracking-widest">Recent transactions</p>
+                              <p className="text-[10px] text-muted-foreground uppercase tracking-widest">{tr("Recent transactions", "Ostatnie operacje")}</p>
                               <div className="max-h-48 overflow-y-auto flex flex-col gap-0.5">
                                 {selectedMerchantStats.transactions.slice(0, 30).map((tx) => (
                                   <div key={tx.id} className="flex items-center gap-2 text-[10px] py-0.5">
@@ -475,7 +485,7 @@ export default function AdminPage() {
                                     </span>
                                     <span className="text-muted-foreground flex-1 truncate">{tx.type}</span>
                                     <span className="text-muted-foreground/50 flex-shrink-0">
-                                      {new Date(tx.created_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}
+                                      {new Date(tx.created_at).toLocaleDateString(tr("en-GB", "pl-PL"), { day: "2-digit", month: "short" })}
                                     </span>
                                   </div>
                                 ))}
@@ -494,7 +504,7 @@ export default function AdminPage() {
           {/* ── ACCOUNT TAB ── */}
           {!inForm && tab === "account" && user && (
             <div className="flex flex-col gap-6">
-              <h1 className="text-2xl text-foreground">Account settings</h1>
+              <h1 className="text-2xl text-foreground">{tr("Account settings", "Ustawienia konta")}</h1>
               <AccountTab user={user} merchantId={activeMerchantId} />
             </div>
           )}

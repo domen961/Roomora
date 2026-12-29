@@ -5,6 +5,7 @@ import { authHeader } from "@/lib/session";
 import { withoutCopies } from "@/lib/productPhotos";
 import { getVariants, saveVariant, deleteVariant, renameVariant, type ProductVariant, type StoredPartConfig } from "@/lib/db";
 import type { Product } from "@/lib/products";
+import { tr } from "@/lib/i18n";
 
 interface Props {
   product:    Product;
@@ -161,6 +162,82 @@ const MATERIAL_COLORS: Record<string, string> = {
   "cognac leather":  "#9A3B2A",
   "leather brown":   "#795548",
 };
+
+// Polish names. Most are cut before the ending: "czarn" finds czarny, czarna and czarne.
+const POLISH_COLORS: Record<string, string> = {
+  "ciemny orzech": "dark walnut",
+  "jasny orzech": "light walnut",
+  "orzech": "walnut",
+  "ciemny dąb": "dark oak",
+  "biały dąb": "white oak",
+  "bielony dąb": "white oak",
+  "dąb": "oak",
+  "jesion": "ash",
+  "sosn": "pine",
+  "klon": "maple",
+  "mahoń": "mahogany",
+  "heban": "ebony",
+  "wiśni": "cherry",
+  "bambus": "bamboo",
+  "tekow": "teak",
+  "biał": "white",
+  "śnieżnobiał": "pure white",
+  "kość słoniowa": "ivory",
+  "kremow": "cream",
+  "ecru": "off white",
+  "beżow": "beige",
+  "beż": "beige",
+  "ciepły beż": "warm beige",
+  "piaskow": "sand",
+  "jasnoszar": "light grey",
+  "ciemnoszar": "dark grey",
+  "szar": "grey",
+  "popielat": "light grey",
+  "srebrn": "silver",
+  "grafitow": "graphite",
+  "antracyt": "anthracite",
+  "czarn": "black",
+  "czarny mat": "matte black",
+  "granatow": "navy",
+  "ciemnoniebiesk": "dark blue",
+  "błękitn": "sky blue",
+  "petrol": "petrol",
+  "morsk": "teal",
+  "turkusow": "teal",
+  "ciemnozielon": "dark green",
+  "butelkow": "bottle green",
+  "szmaragdow": "emerald",
+  "oliwkow": "olive",
+  "szałwi": "sage green",
+  "miętow": "mint",
+  "bordow": "burgundy",
+  "rudy": "rust",
+  "rdzaw": "rust",
+  "terakot": "terracotta",
+  "ceglast": "brick red",
+  "koralow": "coral",
+  "pudrowy róż": "blush",
+  "brudny róż": "dusty rose",
+  "różow": "pink",
+  "musztardow": "mustard",
+  "ochr": "ochre",
+  "bursztynow": "amber",
+  "karmelow": "caramel",
+  "koniak": "cognac",
+  "tytoniow": "tobacco",
+  "czekoladow": "chocolate",
+  "ciemnobrązow": "dark brown",
+  "ciemny brąz": "dark brown",
+  "brązow": "brown",
+  "złot": "gold",
+  "mosiądz": "brass",
+  "mosiężn": "brass",
+  "miedzian": "copper",
+  "miedź": "copper",
+  "chrom": "chrome",
+  "ciemna skóra": "dark leather",
+};
+for (const [polish, english] of Object.entries(POLISH_COLORS)) MATERIAL_COLORS[polish] = MATERIAL_COLORS[english];
 
 /**
  * Resolves a natural-language color description to the closest hex in
@@ -348,14 +425,14 @@ export default function VariantCreator({ product, merchantId }: Props) {
       );
     } catch (err) {
       console.error("generateVariant failed:", err);
-      setApplyError(`Generation error: ${err instanceof Error ? err.message : String(err)}`);
+      setApplyError(`${tr("Generation error:", "Błąd generowania:")} ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setGenerating([false, false, false, false]);
       setHasGenerated(true);
       if (successCount === 0 && totalSlots > 0) {
         setApplyError(
-          "Generation failed — no images were produced. " +
-          "Check that the product images load correctly and open the browser console (F12) for the specific error.",
+          tr("Generation failed — no images were produced. ", "Nie udało się wygenerować zdjęć. ") +
+          tr("Check that the product images load correctly and open the browser console (F12) for the specific error.", "Sprawdź, czy zdjęcia produktu poprawnie się wczytują. Szczegóły błędu znajdziesz w konsoli przeglądarki (F12)."),
         );
       }
     }
@@ -440,7 +517,7 @@ export default function VariantCreator({ product, merchantId }: Props) {
 
   // ── Delete a saved variant ────────────────────────────────────────────────
   const handleDelete = async (variantId: string) => {
-    if (!confirm("Delete this variant?")) return;
+    if (!confirm(tr("Delete this variant?", "Usunąć ten wariant?"))) return;
     try {
       await deleteVariant(merchantId, product.id, variantId);
       setSavedVariants((prev) => prev.filter((v) => v.id !== variantId));
@@ -464,9 +541,9 @@ export default function VariantCreator({ product, merchantId }: Props) {
       const data = await res.json();
       const chips = data.variants ?? [];
       setScannedChips(chips);
-      if (chips.length === 0) setScanError("No color variants found on that page.");
+      if (chips.length === 0) setScanError(tr("No color variants found on that page.", "Na tej stronie nie ma wariantów kolorystycznych."));
     } catch {
-      setScanError("Failed to scan page. Check the URL and try again.");
+      setScanError(tr("Failed to scan page. Check the URL and try again.", "Nie udało się odczytać strony. Sprawdź adres i spróbuj ponownie."));
     } finally {
       setScanning(false);
     }
@@ -512,26 +589,26 @@ export default function VariantCreator({ product, merchantId }: Props) {
   const anyGenerated   = previewImages.some((img) => img !== null);
   const canSave        = hasGenerated && anyGenerated && variantName.trim().length > 0 && !saving;
 
-  const SLOT_LABELS = ["Main photo", "Extra angle 1", "Extra angle 2", "Extra angle 3"];
+  const SLOT_LABELS = [tr("Main photo", "Główne zdjęcie"), tr("Extra angle 1", "Ujęcie 1"), tr("Extra angle 2", "Ujęcie 2"), tr("Extra angle 3", "Ujęcie 3")];
 
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h3 className="text-sm font-medium text-foreground mb-0.5">Variant Creator</h3>
+        <h3 className="text-sm font-medium text-foreground mb-0.5">{tr("Variant Creator", "Kreator wariantów")}</h3>
         <p className="text-xs text-muted-foreground">
-          Generate color or material variations of this product.
+          {tr("Generate color or material variations of this product.", "Przygotuj ten produkt w innych kolorach lub materiałach.")}
         </p>
       </div>
 
       {/* ── Import from URL ── */}
       <div className="flex flex-col gap-2">
         <label className="text-xs text-muted-foreground uppercase tracking-widest">
-          Import colors from product page
+          {tr("Import colors from product page", "Pobierz kolory ze strony produktu")}
         </label>
         <div className="flex gap-2">
           <input
             type="url"
-            placeholder="https://yourstore.com/product-page"
+            placeholder={tr("https://yourstore.com/product-page", "https://twojsklep.pl/produkt/...")}
             value={scanUrl}
             onChange={(e) => { setScanUrl(e.target.value); setScanError(""); setScannedChips([]); }}
             onKeyDown={(e) => { if (e.key === "Enter") handleScan(); }}
@@ -545,7 +622,7 @@ export default function VariantCreator({ product, merchantId }: Props) {
                        hover:bg-secondary transition-colors disabled:opacity-40 disabled:cursor-not-allowed
                        flex items-center gap-1.5 flex-shrink-0"
           >
-            {scanning ? <><Loader2 className="h-3 w-3 animate-spin" />Scanning…</> : "Scan"}
+            {scanning ? <><Loader2 className="h-3 w-3 animate-spin" />{tr("Scanning…", "Szukam…")}</> : tr("Scan", "Szukaj")}
           </button>
         </div>
 
@@ -588,7 +665,7 @@ export default function VariantCreator({ product, merchantId }: Props) {
               {/* Row header */}
               <div className="flex items-center gap-2">
                 <span className="text-[10px] text-muted-foreground uppercase tracking-widest flex-1">
-                  Part {partRows.length > 1 ? idx + 1 : ""}
+                  {tr("Part ", "Część ")}{partRows.length > 1 ? idx + 1 : ""}
                 </span>
                 {/* Mode mini-toggle */}
                 <div className="flex rounded border border-border overflow-hidden text-[10px]">
@@ -599,14 +676,14 @@ export default function VariantCreator({ product, merchantId }: Props) {
                           ? "bg-primary text-primary-foreground"
                           : "bg-card text-muted-foreground hover:text-foreground"
                       }`}>
-                      {m}
+                      {m === "color" ? tr("color", "kolor") : tr("texture", "tekstura")}
                     </button>
                   ))}
                 </div>
                 {partRows.length > 1 && (
                   <button onClick={() => removeRow(row.id)}
                     className="text-muted-foreground hover:text-destructive transition-colors"
-                    aria-label="Remove part">
+                    aria-label={tr("Remove part", "Usuń część")}>
                     <X className="h-3.5 w-3.5" />
                   </button>
                 )}
@@ -615,7 +692,7 @@ export default function VariantCreator({ product, merchantId }: Props) {
               {/* Part name */}
               <input
                 type="text"
-                placeholder="Which part (optional): seat cushion, wooden legs, tabletop…"
+                placeholder={tr("Which part (optional): seat cushion, wooden legs, tabletop…", "Która część (opcjonalnie): siedzisko, drewniane nogi, blat…")}
                 value={row.targetPart}
                 onChange={(e) => updateRow(row.id, { targetPart: e.target.value })}
                 className="w-full rounded border border-input bg-card px-3 py-1.5 text-xs text-foreground
@@ -634,12 +711,12 @@ export default function VariantCreator({ product, merchantId }: Props) {
                     />
                     <span className="text-xs text-muted-foreground font-mono">{row.colorHex}</span>
                     {row.hexAutoResolved && (
-                      <span className="text-[10px] text-primary/80 font-medium">✓ matched</span>
+                      <span className="text-[10px] text-primary/80 font-medium">{tr("✓ matched", "✓ dopasowano")}</span>
                     )}
                   </div>
                   <input
                     type="text"
-                    placeholder="Describe: dark walnut, sage green, warm beige…"
+                    placeholder={tr("Describe: dark walnut, sage green, warm beige…", "Opisz: ciemny orzech, szałwiowy, ciepły beż…")}
                     value={row.colorDesc}
                     onChange={(e) => handleColorDescChange(row.id, e.target.value)}
                     className="w-full rounded border border-input bg-card px-3 py-1.5 text-xs text-foreground
@@ -651,12 +728,12 @@ export default function VariantCreator({ product, merchantId }: Props) {
                   {row.textureUrl ? (
                     <div className="relative w-16 h-16 rounded border border-border overflow-hidden group cursor-pointer flex-shrink-0"
                       onClick={() => setPreviewUrl(row.textureUrl!)}>
-                      <img src={row.textureUrl} alt="Texture" className="w-full h-full object-cover" />
+                      <img src={row.textureUrl} alt={tr("Texture", "Tekstura")} className="w-full h-full object-cover" />
                       <button
                         onClick={(e) => { e.stopPropagation(); updateRow(row.id, { textureUrl: null }); }}
                         className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center
                                    justify-center transition-opacity text-white text-[10px]">
-                        Remove
+                        {tr("Remove", "Usuń")}
                       </button>
                     </div>
                   ) : (
@@ -666,7 +743,7 @@ export default function VariantCreator({ product, merchantId }: Props) {
                                  flex flex-col items-center justify-center gap-1 transition-colors
                                  text-muted-foreground hover:text-foreground flex-shrink-0">
                       <ImageIcon className="h-4 w-4" />
-                      <span className="text-[10px]">Upload</span>
+                      <span className="text-[10px]">{tr("Upload", "Dodaj")}</span>
                     </button>
                   )}
                   <input
@@ -686,17 +763,17 @@ export default function VariantCreator({ product, merchantId }: Props) {
                        transition-colors w-fit"
           >
             <Plus className="h-3.5 w-3.5" />
-            Add another part
+            {tr("Add another part", "Dodaj kolejną część")}
           </button>
 
           {/* Variant name */}
           <div className="flex flex-col gap-1">
             <label className="text-xs text-muted-foreground uppercase tracking-widest">
-              Variant name
+              {tr("Variant name", "Nazwa wariantu")}
             </label>
             <input
               type="text"
-              placeholder="e.g. Cognac + Dark Walnut, Sand Bouclé…"
+              placeholder={tr("e.g. Cognac + Dark Walnut, Sand Bouclé…", "np. Koniak + ciemny orzech, piaskowe bouclé…")}
               value={variantName}
               onChange={(e) => setVariantName(e.target.value)}
               className="w-full rounded border border-input bg-card px-3 py-1.5 text-xs text-foreground
@@ -714,27 +791,27 @@ export default function VariantCreator({ product, merchantId }: Props) {
                          flex items-center justify-center gap-2"
             >
               {saving ? (
-                <><Loader2 className="h-3.5 w-3.5 animate-spin" />Saving…</>
+                <><Loader2 className="h-3.5 w-3.5 animate-spin" />{tr("Saving…", "Zapisuję…")}</>
               ) : loadedVariantId ? (
-                <>Save variant</>
+                <>{tr("Save variant", "Zapisz wariant")}</>
               ) : (
-                <>Save as variant</>
+                <>{tr("Save as variant", "Zapisz jako wariant")}</>
               )}
             </button>
           )}
           {hasGenerated && anyGenerated && !variantName.trim() && (
-            <p className="text-[11px] text-amber-500/80">Enter a variant name above to save.</p>
+            <p className="text-[11px] text-amber-500/80">{tr("Enter a variant name above to save.", "Aby zapisać, wpisz nazwę wariantu powyżej.")}</p>
           )}
         </div>
 
         {/* ── Right: 2×2 preview ── */}
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-2">
-            <label className="text-xs text-muted-foreground uppercase tracking-widest">Preview</label>
+            <label className="text-xs text-muted-foreground uppercase tracking-widest">{tr("Preview", "Podgląd")}</label>
             {loadedVariantId && (
               <span className="flex items-center gap-1 rounded-full bg-primary/15 border border-primary/30 px-2 py-0.5 text-[10px] text-primary font-medium">
-                Editing: {loadedVariantName}
-                <button onClick={cancelLoadedEdit} className="ml-0.5 hover:text-primary/60 transition-colors" aria-label="Cancel edit">
+                {tr("Editing: ", "Edytujesz: ")}{loadedVariantName}
+                <button onClick={cancelLoadedEdit} className="ml-0.5 hover:text-primary/60 transition-colors" aria-label={tr("Cancel edit", "Anuluj edycję")}>
                   <X className="h-2.5 w-2.5" />
                 </button>
               </span>
@@ -774,10 +851,10 @@ export default function VariantCreator({ product, merchantId }: Props) {
                       className="absolute inset-0 flex flex-col items-center justify-center gap-1
                                  text-muted-foreground/40 hover:text-muted-foreground/80 hover:bg-white/5
                                  transition-colors"
-                      aria-label={`Upload ${SLOT_LABELS[i]} photo`}
+                      aria-label={`${tr("Upload", "Dodaj zdjęcie")}: ${SLOT_LABELS[i]}`}
                     >
                       <Upload className="h-4 w-4" />
-                      <span className="text-[8px]">Upload</span>
+                      <span className="text-[8px]">{tr("Upload", "Dodaj")}</span>
                     </button>
                   )}
 
@@ -798,7 +875,7 @@ export default function VariantCreator({ product, merchantId }: Props) {
                   {/* No image indicator — slots 2+3 only */}
                   {i >= 2 && !base && !busy && !src && (
                     <div className="absolute inset-0 flex items-center justify-center text-[9px] text-muted-foreground/40">
-                      No image
+                      {tr("No image", "Brak zdjęcia")}
                     </div>
                   )}
                 </div>
@@ -821,9 +898,9 @@ export default function VariantCreator({ product, merchantId }: Props) {
                        disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             {isApplying ? (
-              <><Loader2 className="h-3.5 w-3.5 animate-spin" />Generating…</>
+              <><Loader2 className="h-3.5 w-3.5 animate-spin" />{tr("Generating…", "Generuję…")}</>
             ) : (
-              <>Apply</>
+              <>{tr("Apply", "Zastosuj")}</>
             )}
           </button>
 
@@ -838,11 +915,11 @@ export default function VariantCreator({ product, merchantId }: Props) {
       {/* ── Saved variants list ── */}
       <div className="flex flex-col gap-2 mt-2">
         <label className="text-xs text-muted-foreground uppercase tracking-widest">
-          Saved variants ({savedVariants.length})
+          {tr("Saved variants (", "Zapisane warianty (")}{savedVariants.length})
         </label>
 
         {!variantsLoaded ? (
-          <p className="text-xs text-muted-foreground">Loading…</p>
+          <p className="text-xs text-muted-foreground">{tr("Loading…", "Wczytuję…")}</p>
         ) : (
           <div className="flex flex-col gap-1.5">
             {/* New variant row — always first */}
@@ -857,11 +934,11 @@ export default function VariantCreator({ product, merchantId }: Props) {
               <div className="w-10 h-10 rounded border border-dashed border-border flex items-center justify-center flex-shrink-0">
                 <Plus className="h-4 w-4 text-muted-foreground" />
               </div>
-              <span className="flex-1 text-xs text-muted-foreground">New variant</span>
+              <span className="flex-1 text-xs text-muted-foreground">{tr("New variant", "Nowy wariant")}</span>
             </div>
 
             {savedVariants.length === 0 && (
-              <p className="text-xs text-muted-foreground px-1">No variants yet. Click above to start.</p>
+              <p className="text-xs text-muted-foreground px-1">{tr("No variants yet. Click above to start.", "Nie ma jeszcze wariantów. Kliknij powyżej, aby zacząć.")}</p>
             )}
 
             {savedVariants.map((v) => (
@@ -906,12 +983,12 @@ export default function VariantCreator({ product, merchantId }: Props) {
                     />
                     <button onClick={(e) => { e.stopPropagation(); commitEdit(v); }}
                       className="text-primary hover:text-primary/80 transition-colors flex-shrink-0"
-                      aria-label="Save name">
+                      aria-label={tr("Save name", "Zapisz nazwę")}>
                       <Check className="h-3.5 w-3.5" />
                     </button>
                     <button onClick={(e) => { e.stopPropagation(); cancelEdit(); }}
                       className="text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
-                      aria-label="Cancel">
+                      aria-label={tr("Cancel", "Anuluj")}>
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </>
@@ -919,16 +996,16 @@ export default function VariantCreator({ product, merchantId }: Props) {
                   <>
                     <span className="flex-1 text-xs text-foreground truncate">{v.name}</span>
                     <span className="text-[10px] text-muted-foreground/60 flex-shrink-0">
-                      {v.images.length} image{v.images.length !== 1 ? "s" : ""}
+                      {tr(`${v.images.length} image${v.images.length !== 1 ? "s" : ""}`, `zdjęcia: ${v.images.length}`)}
                     </span>
                     <button onClick={(e) => { e.stopPropagation(); startEdit(v); }}
                       className="text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
-                      aria-label="Rename variant">
+                      aria-label={tr("Rename variant", "Zmień nazwę wariantu")}>
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
                     <button onClick={(e) => { e.stopPropagation(); handleDelete(v.id); }}
                       className="text-muted-foreground hover:text-destructive transition-colors flex-shrink-0"
-                      aria-label="Delete variant">
+                      aria-label={tr("Delete variant", "Usuń wariant")}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </>
@@ -947,7 +1024,7 @@ export default function VariantCreator({ product, merchantId }: Props) {
         >
           <img
             src={previewUrl}
-            alt="Preview"
+            alt={tr("Preview", "Podgląd")}
             className="max-w-full max-h-full rounded-lg shadow-2xl object-contain"
             style={{ maxWidth: "90vw", maxHeight: "90vh" }}
             onClick={(e) => e.stopPropagation()}

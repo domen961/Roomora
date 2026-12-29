@@ -7,9 +7,11 @@
   const origin  = new URL(script.src).origin;
   if (!shopId) { console.warn("[Vistoom] Missing data-shop attribute on embed script."); return; }
 
-  // Shopper language — Polish browsers get Polish, everyone else English (matches the app).
+  // Shopper language: Polish if the shop's page or the browser is Polish, otherwise English.
   // Optional override: <script ... data-lang="pl"> or "en".
-  var LANG = (script.dataset.lang || navigator.language || "").toLowerCase().indexOf("pl") === 0 ? "pl" : "en";
+  function isPolish(l) { return (l || "").toLowerCase().indexOf("pl") === 0; }
+  var LANG = (script.dataset.lang ? isPolish(script.dataset.lang)
+    : isPolish(document.documentElement.lang) || isPolish(navigator.language)) ? "pl" : "en";
   var TXT = {
     en: { button: "Place this furniture in your room", poweredBy: "Powered by " },
     pl: { button: "Zobacz ten mebel w swoim pokoju",    poweredBy: "Obsługiwane przez " }
@@ -105,8 +107,8 @@
   function openProduct(productId) {
     var auto = !productId || productId === "auto";
     var url = auto
-      ? origin + "/try/" + shopId + "/auto?page=" + encodeURIComponent(pageUrl()) + (isMobileDevice ? "&open=1" : "")
-      : origin + "/try/" + shopId + "/" + encodeURIComponent(productId);
+      ? origin + "/try/" + shopId + "/auto?lang=" + LANG + "&page=" + encodeURIComponent(pageUrl()) + (isMobileDevice ? "&open=1" : "")
+      : origin + "/try/" + shopId + "/" + encodeURIComponent(productId) + "?lang=" + LANG;
 
     // On mobile: navigate directly — no iframe, no browser-chrome gaps, truly full-screen.
     // (Without a product ID, the frame first gets the product ready and then does the same.)
@@ -157,7 +159,7 @@
       if (auto && type === "vistoom:open") {
         // Coming back from the product with the browser's back button must not show the overlay.
         window.addEventListener("pagehide", function () { overlay.remove(); }, { once: true });
-        window.location.href = origin + "/try/" + shopId + "/" + encodeURIComponent(e.data.productId);
+        window.location.href = origin + "/try/" + shopId + "/" + encodeURIComponent(e.data.productId) + "?lang=" + LANG;
         return;
       }
       if (e.data === "vistoom:close") { closeOverlay(overlay); window.removeEventListener("message", onMessage); return; }

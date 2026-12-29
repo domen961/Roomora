@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Trash2, Copy, Check, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/lib/products";
+import { tr } from "@/lib/i18n";
 
 interface Props {
   products: Product[];
@@ -21,7 +22,7 @@ export default function CatalogGrid({ products, onDelete, onEdit }: Props) {
   if (products.length === 0) {
     return (
       <div className="rounded-lg border border-dashed border-border p-12 text-center">
-        <p className="text-sm text-muted-foreground">No products yet. Add your first product above.</p>
+        <p className="text-sm text-muted-foreground">{tr("No products yet. Add your first product above.", "Nie masz jeszcze produktów. Dodaj pierwszy przyciskiem powyżej.")}</p>
       </div>
     );
   }
@@ -56,7 +57,7 @@ export default function CatalogGrid({ products, onDelete, onEdit }: Props) {
               )}
               {!!product.checks?.length && (
                 <span className="absolute top-1.5 left-1.5 z-10 rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-black">
-                  Please check
+                  {tr("Please check", "Do sprawdzenia")}
                 </span>
               )}
               {isOwned && (
@@ -74,7 +75,7 @@ export default function CatalogGrid({ products, onDelete, onEdit }: Props) {
               <div className="flex gap-1.5 mt-auto">
                 <button
                   onClick={() => copyId(product.id)}
-                  title="Copy embed snippet"
+                  title={tr("Copy embed snippet", "Skopiuj kod przycisku")}
                   className={cn(
                     "flex-1 flex items-center justify-center gap-1 rounded text-xs px-2 py-1 transition-colors border",
                     copiedId === product.id
@@ -83,7 +84,7 @@ export default function CatalogGrid({ products, onDelete, onEdit }: Props) {
                   )}
                 >
                   {copiedId === product.id
-                    ? <><Check className="h-3 w-3" />Copied</>
+                    ? <><Check className="h-3 w-3" />{tr("Copied", "Skopiowano")}</>
                     : <><Copy className="h-3 w-3" />ID</>
                   }
                 </button>
@@ -91,7 +92,7 @@ export default function CatalogGrid({ products, onDelete, onEdit }: Props) {
                 {isOwned && (
                   <button
                     onClick={() => onDelete(product.id)}
-                    title="Delete product"
+                    title={tr("Delete product", "Usuń produkt")}
                     className="flex items-center justify-center rounded border border-border hover:border-destructive/50 hover:text-destructive px-2 py-1 text-muted-foreground transition-colors"
                   >
                     <Trash2 className="h-3 w-3" />

@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { X, ImageIcon } from "lucide-react";
 import type { ProductVariant } from "@/lib/db";
@@ -53,7 +54,7 @@ export default function VariantPicker({ base, variants, selectedIndex, onSelect 
         className="w-14 h-14 rounded-full bg-white border-2 border-white/80 shadow-lg
                    flex items-center justify-center overflow-hidden
                    active:scale-95 transition-transform flex-shrink-0"
-        aria-label="Choose variant"
+        aria-label={t("chooseVariant")}
       >
         {current.imageUrl ? (
           <img
@@ -94,11 +95,11 @@ export default function VariantPicker({ base, variants, selectedIndex, onSelect 
 
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-2">
-              <span className="text-sm font-medium text-foreground">Choose variant</span>
+              <span className="text-sm font-medium text-foreground">{t("chooseVariant")}</span>
               <button
                 onClick={closeSheet}
                 className="p-1 text-muted-foreground hover:text-foreground transition-colors"
-                aria-label="Close"
+                aria-label={t("close")}
               >
                 <X className="h-4 w-4" />
               </button>

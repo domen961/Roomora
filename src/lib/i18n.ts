@@ -1,17 +1,34 @@
-// Lightweight i18n for the customer-facing (shopper) flow. The shopper's language
-// is detected once from their browser locale — Polish browsers get Polish, everyone
-// else gets English. This keeps the embed experience native for a Polish store's
-// customers without a heavy i18n framework. (A per-merchant locale override can be
-// layered on later via the embed / shop settings.)
+// Texts in English and Polish. Shoppers' texts are in the two lists below and used with t("key").
+// Texts for shops (home page, login, dashboard) stand next to each other where they are used:
+// tr("Save", "Zapisz").
+//
+// The language is chosen once, when the page loads: ?lang= in the address (the shop button passes
+// on the language of the shop's page), then the visitor's own choice, then the browser's language.
 
 export type Lang = "en" | "pl";
 
+const CHOICE = "vistoom-lang";
+const isLang = (l: unknown): l is Lang => l === "en" || l === "pl";
+
 export function detectLang(): Lang {
-  if (typeof navigator !== "undefined") {
-    const l = (navigator.language || "").toLowerCase();
-    if (l.startsWith("pl")) return "pl";
-  }
-  return "en";
+  if (typeof window === "undefined") return "en";
+  const asked = new URLSearchParams(window.location.search).get("lang");
+  if (isLang(asked)) return asked;
+  try {
+    const chosen = localStorage.getItem(CHOICE);
+    if (isLang(chosen)) return chosen;
+  } catch { /* storage can be blocked */ }
+  return (navigator.language || "").toLowerCase().startsWith("pl") ? "pl" : "en";
+}
+
+/** Remembers the choice and loads the page again in that language. */
+export function chooseLang(next: Lang) {
+  try { localStorage.setItem(CHOICE, next); } catch { /* then it lasts for this page only */ }
+  const url = new URL(window.location.href);
+  url.searchParams.delete("lang");
+  try { if (localStorage.getItem(CHOICE) !== next) url.searchParams.set("lang", next); } catch { url.searchParams.set("lang", next); }
+  if (url.href === window.location.href) window.location.reload();
+  else window.location.replace(url.href);
 }
 
 const en = {
@@ -35,6 +52,10 @@ const en = {
   usually2030:        "Usually 20–30 seconds",
   sendingPhoto:       "Sending photo…",
   uploadingServer:    "Uploading to server",
+  cameraDenied:       "The camera is blocked. Allow it in your browser's settings, or choose a photo from the gallery.",
+  cameraFailed:       "The camera can't be started. Please choose a photo from the gallery.",
+  chooseVariant:      "Choose variant",
+  roomWithFurniture:  "Your room with the furniture",
   // Errors
   somethingWrong:     "Something went wrong",
   tryAgain:           "Try again",
@@ -46,7 +67,7 @@ const en = {
   oops:               "Oops",
   close:              "Close",
   preparingProduct:   "Getting this product ready…",
-  preparingHint:      "You're the first to try it here, so this takes about 10 seconds.",
+  preparingHint:      "You're the first to try it here, so this takes about 15 seconds.",
   productUnavailable: "This product isn't available for room photos yet.",
   connectionLost:     "The connection was interrupted. Your photo is still here — please try again.",
   newPhoto:           "Take a new photo",
@@ -85,7 +106,7 @@ type Keys = keyof typeof en;
 
 const pl: Record<Keys, string> = {
   photographRoom:     "Sfotografuj swój pokój",
-  pointHint:          "Wskaż miejsce, w którym chcesz ustawić mebel. Istniejący mebel tego samego typu zostanie automatycznie zastąpiony — nie musisz nic przestawiać.",
+  pointHint:          "Skieruj aparat na miejsce, w którym ma stanąć mebel. Stary mebel tego samego typu zniknie ze zdjęcia, więc nie musisz nic przestawiać.",
   naturalLight:       "Naturalne światło daje najlepszy efekt",
   chooseGallery:      "Wybierz z galerii",
   takePhoto:          "Zrób zdjęcie",
@@ -101,6 +122,10 @@ const pl: Record<Keys, string> = {
   usually2030:        "Zwykle 20–30 sekund",
   sendingPhoto:       "Wysyłam zdjęcie…",
   uploadingServer:    "Przesyłanie na serwer",
+  cameraDenied:       "Aparat jest zablokowany. Zezwól na niego w ustawieniach przeglądarki albo wybierz zdjęcie z galerii.",
+  cameraFailed:       "Nie można uruchomić aparatu. Wybierz zdjęcie z galerii.",
+  chooseVariant:      "Wybierz wariant",
+  roomWithFurniture:  "Twój pokój z meblem",
   somethingWrong:     "Coś poszło nie tak",
   tryAgain:           "Spróbuj ponownie",
   back:               "Wstecz",
@@ -111,7 +136,7 @@ const pl: Record<Keys, string> = {
   oops:               "Ups",
   close:              "Zamknij",
   preparingProduct:   "Przygotowuję ten produkt…",
-  preparingHint:      "Nikt go tu jeszcze nie przymierzał, więc potrwa to około 10 sekund.",
+  preparingHint:      "Nikt go tu jeszcze nie przymierzał, więc potrwa to około 15 sekund.",
   productUnavailable: "Tego produktu nie można jeszcze zobaczyć w pokoju.",
   connectionLost:     "Połączenie zostało przerwane. Twoje zdjęcie nadal tu jest — spróbuj ponownie.",
   newPhoto:           "Zrób nowe zdjęcie",
@@ -147,6 +172,14 @@ const pl: Record<Keys, string> = {
 
 export const lang = detectLang();
 const table = lang === "pl" ? pl : en;
+
+if (typeof document !== "undefined") {
+  document.documentElement.lang = lang;
+  if (lang === "pl") document.title = "Vistoom — Zobacz mebel w swoim pokoju";
+}
+
+/** The text in the page's language. */
+export const tr = (english: string, polish: string): string => (lang === "pl" ? polish : english);
 
 /** Translate a key into the shopper's detected language. */
 export function t(key: Keys): string {
