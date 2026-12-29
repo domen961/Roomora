@@ -137,7 +137,10 @@ export default function LandingPage() {
               {PLANS.map((p) => (
                 <li key={p.name} className="grid items-center gap-x-6 gap-y-3 border-b border-white/20 py-6 sm:grid-cols-2 lg:grid-cols-[9rem_13rem_minmax(0,1fr)_12rem]">
                   <h3 className="text-xl !font-medium !tracking-normal">{p.name}</h3>
-                  <p className={`tabular-nums ${/\d/.test(p.price) ? "text-4xl" : "text-2xl"}`}>{p.price}{/[1-9]/.test(p.price) && <span className="text-base text-muted-foreground">{tr(" / month", " / mies.")}</span>}</p>
+                  <p className={`tabular-nums ${/\d/.test(p.price) ? "text-4xl" : "text-2xl"}`}>{p.price}{/[1-9]/.test(p.price) && <>
+                    <span className="text-base text-muted-foreground">{tr(" / month", " / mies.")}</span>
+                    <span className="block text-base text-muted-foreground">{tr("+ VAT", "netto + VAT")}</span>
+                  </>}</p>
                   <div><p className="font-medium">{p.points}</p><p className="text-muted-foreground">{p.note}</p></div>
                   {p.cta
                     ? p.cta.href.startsWith("/")
