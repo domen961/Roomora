@@ -1,273 +1,197 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, Code, Sofa, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Plus } from "lucide-react";
 import Logo from "@/components/Logo";
+import LangSwitch from "@/components/LangSwitch";
+import BeforeAfter from "@/components/landing/BeforeAfter";
+import RoomScene from "@/components/landing/RoomScene";
+import ShopperSteps from "@/components/landing/ShopperSteps";
 import { INSTALL_GUIDES } from "@/lib/installGuide";
 import { tr } from "@/lib/i18n";
-import LangSwitch from "@/components/LangSwitch";
+
+const EMAIL = "contact@vistoom.com";
+
+/** Real before/after photos, once we may publish them: { before: "/landing/before.jpg", after: "/landing/after.jpg" } */
+const PHOTOS: { before: string; after: string } | null = null as { before: string; after: string } | null;
+
+/** Address of a sample product people can try. The button shows once this is filled in. */
+const DEMO_URL: string | null = null as string | null;
+
+const WRAP = "mx-auto w-full max-w-6xl px-5 sm:px-8";
+const H2 = "text-3xl sm:text-[2.6rem] !font-medium !tracking-tight leading-[1.1] text-balance";
+const PRIMARY = "inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-primary px-6 py-3 font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary";
+const SECONDARY = "inline-flex min-h-12 items-center justify-center rounded-md border border-white/25 px-6 py-3 transition-colors hover:border-white/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary";
+
+const PLANS = [
+  { name: tr("Free", "Darmowy"),        price: tr("€0", "0 €"), points: tr("25 pictures to start", "25 wizualizacji na start"), note: tr("Everything included, so you can test it in your shop.", "Wszystkie funkcje, żeby sprawdzić je w swoim sklepie."), cta: { label: tr("Get started free", "Zacznij za darmo"), href: "/login" } },
+  { name: "Starter",                    price: tr("€120", "120 €"), points: tr("300 pictures a month", "300 wizualizacji miesięcznie"), note: tr("Email support.", "Wsparcie e-mailowe."), cta: null },
+  { name: "Pro",                        price: tr("€240", "240 €"), points: tr("1,000 pictures a month", "1000 wizualizacji miesięcznie"), note: tr("Priority support.", "Priorytetowe wsparcie."), cta: null },
+  { name: tr("Custom", "Indywidualny"), price: tr("Let's talk", "Porozmawiajmy"), points: tr("Matched to your traffic", "Dopasowany do Twojego ruchu"), note: tr("Price depends on the number of pictures.", "Cena zależy od liczby wizualizacji."), cta: { label: tr("Write to us", "Napisz do nas"), href: `mailto:${EMAIL}?subject=Vistoom` } },
+];
+
+const QUESTIONS = [
+  { q: tr("Do I need 3D models of my furniture?", "Czy potrzebuję modeli 3D swoich mebli?"),
+    a: tr("No. Vistoom works from the photos and sizes that are already on your product pages.", "Nie. Vistoom korzysta ze zdjęć i wymiarów, które już masz na stronach produktów.") },
+  { q: tr("How do I add it to my shop?", "Jak dodać Vistoom do sklepu?"),
+    a: tr("You paste one line of code into your shop's settings, once. Your dashboard shows where it goes in your shop system, and has a ready message for the person who looks after your website.", "Wklejasz raz jedną linijkę kodu w ustawieniach sklepu. W panelu pokazujemy, gdzie to zrobić w Twoim systemie, i dajemy gotową wiadomość dla osoby, która zajmuje się Twoją stroną.") },
+  { q: tr("How accurate are the pictures?", "Jak dokładne są wizualizacje?"),
+    a: tr("They are made by AI and are close, not exact. The size comes from your product data and the look from your photos, but colour, light and proportions can differ a little from the real thing. They help people picture the furniture; they don't replace measuring.", "Tworzy je AI, więc są przybliżone, a nie idealne. Wielkość bierzemy z danych produktu, a wygląd z Twoich zdjęć, ale kolor, światło i proporcje mogą się trochę różnić od rzeczywistości. Pomagają wyobrazić sobie mebel, ale nie zastępują mierzenia.") },
+  { q: tr("What happens to my customers' photos?", "Co się dzieje ze zdjęciami moich klientów?"),
+    a: tr("They are used only to make the picture the customer asked for. Finished pictures are normally deleted right after delivery, and within about a day at the latest. We don't sell them or train our own models on them.", "Służą tylko do przygotowania wizualizacji, o którą prosi klient. Gotowe obrazy zwykle usuwamy zaraz po dostarczeniu, a najpóźniej w ciągu około doby. Nie sprzedajemy ich i nie trenujemy na nich własnych modeli.") },
+  { q: tr("Which furniture does it work with?", "Z jakimi meblami to działa?"),
+    a: tr("Tables, chairs, armchairs, sofas, beds and wardrobes. On lamps, rugs and other products the button stays hidden.", "Ze stołami, krzesłami, fotelami, sofami, łóżkami i szafami. Przy lampach, dywanach i innych produktach przycisk się nie pojawia.") },
+  { q: tr("What does it cost?", "Ile to kosztuje?"),
+    a: tr("You start with 25 free pictures and don't give any card details. Paid plans are coming soon. If you need more before then, write to us.", "Zaczynasz od 25 darmowych wizualizacji, bez podawania karty. Płatne plany pojawią się wkrótce. Jeśli potrzebujesz więcej już teraz, napisz do nas.") },
+];
 
 export default function LandingPage() {
-  return (
-    <div className="min-h-screen flex flex-col">
+  const systems = INSTALL_GUIDES.filter((g) => g.id !== "other").map((g) => g.name.replace(/ \(.*/, ""));
 
-      {/* Nav */}
-      <header className="px-6 py-4 flex items-center justify-between border-b border-border/40">
+  return (
+    <div className="min-h-screen text-base">
+      <header className={`${WRAP} flex items-center justify-between gap-4 py-5`}>
         <Logo className="h-7" />
-        <div className="flex items-center gap-4">
+        <nav className="hidden items-center gap-7 text-[15px] text-muted-foreground md:flex">
+          <a href="#how-it-works" className="hover:text-foreground">{tr("How it works", "Jak to działa")}</a>
+          <a href="#pricing" className="hover:text-foreground">{tr("Pricing", "Cennik")}</a>
+          <a href="#questions" className="hover:text-foreground">{tr("Questions", "Pytania")}</a>
+        </nav>
+        <div className="flex items-center gap-3 sm:gap-5">
           <LangSwitch />
-          <Link
-            to="/login"
-            className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-          >
-            {tr("Sign in →", "Zaloguj się →")}
-          </Link>
+          <Link to="/login" className="py-2 text-[15px] hover:text-primary">{tr("Sign in", "Zaloguj się")}</Link>
         </div>
       </header>
 
-      {/* Hero */}
-      <section className="flex-1 flex flex-col items-center justify-center text-center px-6 py-24 gap-8">
-        <div className="flex flex-col items-center gap-5 max-w-2xl">
-          <span className="text-xs uppercase tracking-widest text-primary border border-primary/30 rounded-full px-4 py-1">
-            {tr("AI-powered furniture visualisation", "Wizualizacja mebli z pomocą AI")}
-          </span>
-          <h1 className="text-5xl sm:text-6xl font-light tracking-wide leading-tight">
-            {tr("Let customers see your furniture", "Pokaż klientom swoje meble")}<br />
-            <span className="text-primary">{tr("in their own room.", "w ich własnym pokoju.")}</span>
-          </h1>
-          <p className="text-lg text-muted-foreground max-w-xl leading-relaxed">
-            {tr("Paste one line into your shop. The button and your products are added by themselves, and customers see your furniture in a photo of their own room.", "Wklej jedną linijkę do swojego sklepu. Przycisk i produkty dodadzą się same, a klienci zobaczą Twoje meble na zdjęciu własnego pokoju.")}
-          </p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-3 items-center">
-          <Link
-            to="/login"
-            className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-6 py-3 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors"
-          >
-            {tr("Get started free ", "Zacznij za darmo ")}<ArrowRight className="h-4 w-4" />
-          </Link>
-          <a
-            href="#how-it-works"
-            className="text-sm text-muted-foreground hover:text-foreground transition-colors px-4 py-3"
-          >
-            {tr("See how it works ↓", "Zobacz, jak to działa ↓")}
-          </a>
-        </div>
-
-        {/* Mock preview */}
-        <div className="mt-4 w-full max-w-2xl rounded-xl border border-border bg-card overflow-hidden shadow-lg">
-          <div className="border-b border-border px-4 py-2.5 flex items-center gap-2">
-            <div className="h-2.5 w-2.5 rounded-full bg-border" />
-            <div className="h-2.5 w-2.5 rounded-full bg-border" />
-            <div className="h-2.5 w-2.5 rounded-full bg-border" />
-            <span className="ml-2 text-xs text-muted-foreground">{tr("yourshop.com/products/sofa", "twojsklep.pl/produkt/sofa")}</span>
-          </div>
-          <div className="p-8 flex flex-col sm:flex-row gap-8 items-center">
-            <div className="w-36 h-36 rounded-lg bg-secondary flex items-center justify-center flex-shrink-0">
-              <span className="text-xs text-muted-foreground text-center px-2">{tr("Product photo", "Zdjęcie produktu")}</span>
-            </div>
-            <div className="flex flex-col gap-3 flex-1 items-start">
-              <div className="h-4 w-40 rounded bg-secondary" />
-              <div className="h-3 w-56 rounded bg-secondary/70" />
-              <div className="h-3 w-48 rounded bg-secondary/50" />
-              <div className="mt-2 h-3 w-24 rounded bg-secondary/40" />
-              <button className="mt-3 inline-flex items-center gap-2 bg-primary text-primary-foreground text-xs px-4 py-2 rounded-md font-medium">
-                <Sparkles className="h-3.5 w-3.5" />
-                {tr("See in your room", "Zobacz w swoim pokoju")}
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* How it works */}
-      <section id="how-it-works" className="border-t border-border px-6 py-24">
-        <div className="max-w-4xl mx-auto flex flex-col gap-16">
-          <div className="text-center flex flex-col gap-3">
-            <h2 className="text-3xl font-light tracking-wide">{tr("Three steps. That's it.", "Trzy kroki. To wszystko.")}</h2>
-            <p className="text-muted-foreground">{tr("No 3D models, and no products to type in.", "Bez modeli 3D i bez ręcznego wpisywania produktów.")}</p>
-          </div>
-
-          <div className="grid sm:grid-cols-3 gap-8">
-            {[
-              {
-                icon: <Code className="h-6 w-6 text-primary" />,
-                step: "01",
-                title: tr("Paste one line", "Wklej jedną linijkę"),
-                body: tr("Copy your line from the dashboard and paste it into your shop once. We show you where it goes in your shop system.", "Skopiuj swoją linijkę z panelu i wklej ją raz w sklepie. Pokażemy Ci, gdzie to zrobić w Twoim systemie."),
-              },
-              {
-                icon: <Sofa className="h-6 w-6 text-primary" />,
-                step: "02",
-                title: tr("Your products add themselves", "Produkty dodają się same"),
-                body: tr("The button appears on your furniture pages. Vistoom reads each product's name, size and photos from its page. You can correct anything in your catalog.", "Przycisk pojawia się na stronach mebli. Vistoom odczytuje z nich nazwę, wymiary i zdjęcia każdego produktu. Wszystko możesz poprawić w swoim katalogu."),
-              },
-              {
-                icon: <Sparkles className="h-6 w-6 text-primary" />,
-                step: "03",
-                title: tr("Customers see it live", "Klienci widzą mebel u siebie"),
-                body: tr("Shoppers click the button, photograph their room and see your product in it before they buy.", "Klient klika przycisk, robi zdjęcie pokoju i jeszcze przed zakupem widzi w nim Twój produkt."),
-              },
-            ].map(({ icon, step, title, body }) => (
-              <div key={step} className="flex flex-col gap-4">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs text-muted-foreground/50 font-mono tabular-nums">{step}</span>
-                  <div className="h-px flex-1 bg-border" />
-                  {icon}
-                </div>
-                <h3 className="text-base font-medium">{title}</h3>
-                <p className="text-sm text-muted-foreground leading-relaxed">{body}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Embed preview */}
-      <section className="border-t border-border px-6 py-24 bg-card/40">
-        <div className="max-w-2xl mx-auto flex flex-col gap-8 items-center text-center">
-          <h2 className="text-3xl font-light tracking-wide">{tr("The whole integration.", "Cała integracja.")}</h2>
-          <p className="text-muted-foreground">{tr("One line for your whole shop.", "Jedna linijka na cały sklep.")}</p>
-          <div className="w-full text-left flex flex-col gap-4">
-            <div className="rounded-lg border border-border bg-background overflow-hidden">
-              <div className="px-4 py-2 border-b border-border flex items-center justify-between">
-                <span className="text-xs text-muted-foreground font-mono">{tr("Paste once in your shop", "Wklej raz w swoim sklepie")}</span>
-              </div>
-              <pre className="px-4 py-4 text-xs text-muted-foreground font-mono overflow-x-auto leading-relaxed">
-                <span className="text-primary/70">&lt;script</span>
-                {` src="${window.location.origin}/embed.js"\n`}
-                {'        '}
-                <span className="text-primary/70">data-shop</span>
-                {`="YOUR_SHOP_ID"></script>`}
-              </pre>
-            </div>
-            <p className="text-sm text-muted-foreground text-center">
-              {tr("Step-by-step instructions for ", "Instrukcje krok po kroku dla systemów ")}{INSTALL_GUIDES.filter((g) => g.id !== "other").map((g) => g.name.replace(/ \(.*/, "")).join(", ")}{tr(" and other systems.", " i innych.")}
+      <main>
+        {/* Opening: what it does, shown */}
+        <section className={`${WRAP} grid items-center gap-10 pb-20 pt-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14 lg:pb-28 lg:pt-14`}>
+          <div className="flex flex-col gap-6">
+            <h1 className="text-[2.6rem] !font-medium !tracking-tight leading-[1.05] text-balance sm:text-6xl lg:text-[3.6rem]">
+              {tr("Your furniture, in your customer's own room", "Twoje meble w pokoju Twojego klienta")}
+            </h1>
+            <p className="max-w-lg text-lg leading-relaxed text-muted-foreground">
+              {tr("Shoppers take one photo of their room and see your sofa, table or chair in it before they buy. You add one line to your shop.", "Klient robi jedno zdjęcie pokoju i jeszcze przed zakupem widzi w nim Twoją sofę, stół lub krzesło. Ty dodajesz do sklepu jedną linijkę.")}
             </p>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Link to="/login" className={PRIMARY}>{tr("Get started free", "Zacznij za darmo")}<ArrowRight className="h-4 w-4" /></Link>
+              {DEMO_URL
+                ? <a href={DEMO_URL} className={SECONDARY}>{tr("Try it on a sample product", "Wypróbuj na przykładzie")}</a>
+                : <a href="#how-it-works" className={SECONDARY}>{tr("See how it works", "Zobacz, jak to działa")}</a>}
+            </div>
+            <p className="text-sm text-muted-foreground">{tr("25 free pictures. No card needed.", "25 darmowych wizualizacji. Bez podawania karty.")}</p>
           </div>
-        </div>
-      </section>
+          <figure className="flex flex-col gap-3">
+            <BeforeAfter
+              before={PHOTOS ? <img src={PHOTOS.before} alt={tr("A room with the old sofa", "Pokój ze starą sofą")} /> : <RoomScene sofa="old" className="h-full w-full" />}
+              after={PHOTOS ? <img src={PHOTOS.after} alt={tr("The same room with the new sofa", "Ten sam pokój z nową sofą")} /> : <RoomScene sofa="new" className="h-full w-full" />}
+            />
+            <figcaption className="text-sm text-muted-foreground">
+              {tr("Drag to compare.", "Przesuń, aby porównać.")}{!PHOTOS && tr(" This is a drawn example.", " To przykład w formie rysunku.")}
+            </figcaption>
+          </figure>
+        </section>
 
-      {/* Pricing */}
-      <section className="border-t border-border px-6 py-24 bg-card/40">
-        <div className="max-w-5xl mx-auto flex flex-col gap-12">
-          <div className="text-center flex flex-col gap-3">
-            <h2 className="text-3xl font-light tracking-wide">{tr("Simple, transparent pricing", "Prosty i przejrzysty cennik")}</h2>
-            <p className="text-muted-foreground">{tr("One Gen Point = one customer AR placement. No hidden fees.", "1 punkt = 1 wizualizacja w pokoju klienta. Bez ukrytych opłat.")}</p>
+        {/* The shopper */}
+        <section id="how-it-works" className="scroll-mt-4 bg-card py-20 lg:py-28">
+          <div className={`${WRAP} flex flex-col gap-14`}>
+            <h2 className={`${H2} mx-auto max-w-2xl text-center`}>{tr("What your customer does", "Co robi Twój klient")}</h2>
+            <ShopperSteps />
           </div>
+        </section>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch">
-            {[
-              {
-                name:     tr("Free", "Darmowy"),
-                price:    "€0",
-                points:   tr("25 AR try-ons", "25 wizualizacji"),
-                popular:  false,
-                features: [tr("25 Gen Points included", "25 punktów na start"), tr("Variant creator", "Kreator wariantów"), tr("Embed on any website", "Działa na każdej stronie"), tr("Community support", "Wsparcie społeczności")],
-                cta:      { label: tr("Get started free", "Zacznij za darmo"), href: "/login", disabled: false },
-              },
-              {
-                name:     "Starter",
-                price:    "€120",
-                points:   tr("300 AR try-ons / mo", "300 wizualizacji / mies."),
-                popular:  false,
-                features: [tr("300 Gen Points / month", "300 punktów miesięcznie"), tr("Variant creator", "Kreator wariantów"), tr("Embed on any website", "Działa na każdej stronie"), tr("Email support", "Wsparcie e-mailowe")],
-                cta:      { label: tr("Coming soon", "Już wkrótce"), href: null, disabled: true },
-              },
-              {
-                name:     "Pro",
-                price:    "€240",
-                points:   tr("1,000 AR try-ons / mo", "1000 wizualizacji / mies."),
-                popular:  true,
-                features: [tr("1,000 Gen Points / month", "1000 punktów miesięcznie"), tr("Variant creator", "Kreator wariantów"), tr("Embed on any website", "Działa na każdej stronie"), tr("Priority support", "Priorytetowe wsparcie")],
-                cta:      { label: tr("Coming soon", "Już wkrótce"), href: null, disabled: true },
-              },
-              {
-                name:     tr("Custom", "Indywidualny"),
-                price:    tr("Let's talk", "Porozmawiajmy"),
-                points:   tr("Tailored to your traffic", "Dopasowany do Twojego ruchu"),
-                popular:  false,
-                features: [tr("Volume-based pricing", "Cena zależna od liczby wizualizacji"), tr("High monthly limits", "Wysokie limity miesięczne"), tr("Variant creator", "Kreator wariantów"), tr("Dedicated support", "Dedykowany opiekun")],
-                cta:      { label: tr("Contact us", "Napisz do nas"), href: "mailto:contact@vistoom.com?subject=Vistoom%20Custom%20Plan", disabled: false },
-              },
-            ].map((plan) => (
-              <div
-                key={plan.name}
-                className={`relative rounded-xl border bg-card flex flex-col gap-5 p-6 ${
-                  plan.popular ? "border-primary/60 shadow-lg shadow-primary/10" : "border-border"
-                }`}
-              >
-                {plan.popular && (
-                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 text-[10px] font-semibold uppercase tracking-widest bg-primary text-primary-foreground rounded-full px-3 py-0.5">
-                    {tr("Most popular", "Najpopularniejszy")}
-                  </span>
-                )}
-
-                <div className="flex flex-col gap-1">
-                  <p className="text-xs text-muted-foreground uppercase tracking-widest">{plan.name}</p>
-                  <p className={`${/\d/.test(plan.price) ? "text-3xl" : "text-2xl leading-9"} font-light text-foreground`}>{plan.price}<span className="text-base text-muted-foreground">{plan.price.startsWith("€") && plan.price !== "€0" ? tr(" /mo", " /mies.") : ""}</span></p>
-                  <p className="text-xs text-primary">{plan.points}</p>
-                </div>
-
-                <ul className="flex flex-col gap-2 flex-1">
-                  {plan.features.map((f) => (
-                    <li key={f} className="flex items-start gap-2 text-xs text-muted-foreground">
-                      <span className="text-primary mt-0.5 flex-shrink-0">✓</span>
-                      {f}
-                    </li>
-                  ))}
+        {/* The shop */}
+        <section className="bg-primary py-20 text-primary-foreground lg:py-28">
+          <div className={`${WRAP} grid gap-12 lg:grid-cols-2 lg:gap-16`}>
+            <div className="flex flex-col gap-5">
+              <h2 className={H2}>{tr("What you do: paste one line", "Co robisz Ty: wklejasz jedną linijkę")}</h2>
+              <p className="max-w-lg text-lg leading-relaxed">
+                {tr("The button appears on your furniture pages by itself. The first time someone clicks it, Vistoom reads the name, size and photos from that page and adds the product to your catalog.", "Przycisk sam pojawia się na stronach mebli. Gdy ktoś kliknie go po raz pierwszy, Vistoom odczytuje z tej strony nazwę, wymiary i zdjęcia i dodaje produkt do Twojego katalogu.")}
+              </p>
+              <ul className="flex flex-col gap-3">
+                {[tr("No 3D models", "Bez modeli 3D"), tr("No typing in products", "Bez wpisywania produktów"), tr("You can correct every product in your dashboard", "Każdy produkt możesz poprawić w panelu")].map((x) => (
+                  <li key={x} className="flex items-start gap-3 font-medium"><Check className="mt-0.5 h-5 w-5 flex-none" />{x}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="flex min-w-0 flex-col justify-center gap-6">
+              <pre className="whitespace-pre-wrap rounded-lg bg-[#141414] p-5 font-mono text-[15px] leading-relaxed text-white [overflow-wrap:anywhere] sm:p-7">
+                {"<script src=\"https://www.vistoom.com/embed.js\"\n  data-shop=\""}<span className="text-primary">{tr("your-shop-number", "numer-twojego-sklepu")}</span>{"\"></script>"}
+              </pre>
+              <div className="flex flex-col gap-3">
+                <p>{tr("Step-by-step instructions for:", "Instrukcje krok po kroku dla:")}</p>
+                <ul className="flex flex-wrap gap-2">
+                  {[...systems, tr("other systems", "innych systemów")].map((s) => <li key={s} className="rounded border border-black/35 px-3 py-1.5 font-medium">{s}</li>)}
                 </ul>
-
-                {plan.cta.disabled ? (
-                  <button disabled className="w-full rounded-md border border-border py-2.5 text-xs text-muted-foreground cursor-not-allowed opacity-50">
-                    {plan.cta.label}
-                  </button>
-                ) : plan.cta.href!.startsWith("mailto:") || plan.cta.href!.startsWith("http") ? (
-                  <a
-                    href={plan.cta.href!}
-                    className="w-full rounded-md bg-primary text-primary-foreground py-2.5 text-xs font-medium text-center hover:bg-primary/90 transition-colors"
-                  >
-                    {plan.cta.label}
-                  </a>
-                ) : (
-                  <Link
-                    to={plan.cta.href!}
-                    className="w-full rounded-md bg-primary text-primary-foreground py-2.5 text-xs font-medium text-center hover:bg-primary/90 transition-colors"
-                  >
-                    {plan.cta.label}
-                  </Link>
-                )}
               </div>
-            ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* CTA */}
-      <section className="border-t border-border px-6 py-24">
-        <div className="max-w-xl mx-auto flex flex-col items-center gap-6 text-center">
-          <h2 className="text-4xl font-light tracking-wide">{tr("Ready to boost conversions?", "Chcesz sprzedawać więcej?")}</h2>
-          <p className="text-muted-foreground">
-            {tr("Set up your first product in under 10 minutes. No credit card required.", "Pierwszy produkt ustawisz w mniej niż 10 minut. Bez podawania karty.")}
-          </p>
-          <Link
-            to="/login"
-            className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-8 py-3.5 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors"
-          >
-            {tr("Create free account ", "Załóż darmowe konto ")}<ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-      </section>
+        {/* Pricing */}
+        <section id="pricing" className="scroll-mt-4 py-20 lg:py-28">
+          <div className={`${WRAP} flex flex-col gap-10`}>
+            <div className="flex max-w-2xl flex-col gap-3">
+              <h2 className={H2}>{tr("Start free, choose a plan later", "Zacznij za darmo, plan wybierz później")}</h2>
+              <p className="text-lg text-muted-foreground">{tr("One point is one picture in a customer's room.", "1 punkt to 1 wizualizacja w pokoju klienta.")}</p>
+            </div>
+            <ul className="border-t border-white/20">
+              {PLANS.map((p) => (
+                <li key={p.name} className="grid items-center gap-x-6 gap-y-3 border-b border-white/20 py-6 sm:grid-cols-2 lg:grid-cols-[9rem_13rem_minmax(0,1fr)_12rem]">
+                  <h3 className="text-xl !font-medium !tracking-normal">{p.name}</h3>
+                  <p className={`tabular-nums ${/\d/.test(p.price) ? "text-4xl" : "text-2xl"}`}>{p.price}{/[1-9]/.test(p.price) && <span className="text-base text-muted-foreground">{tr(" / month", " / mies.")}</span>}</p>
+                  <div><p className="font-medium">{p.points}</p><p className="text-muted-foreground">{p.note}</p></div>
+                  {p.cta
+                    ? p.cta.href.startsWith("/")
+                      ? <Link to={p.cta.href} className={PRIMARY}>{p.cta.label}</Link>
+                      : <a href={p.cta.href} className={SECONDARY}>{p.cta.label}</a>
+                    : <p className="text-muted-foreground lg:text-center">{tr("Coming soon", "Już wkrótce")}</p>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
 
-      {/* Footer */}
-      <footer className="border-t border-border px-6 py-6 flex items-center justify-between">
-        <Logo className="h-5 opacity-60" />
-        <div className="flex items-center gap-4 text-xs text-muted-foreground">
-          <Link to="/privacy" className="hover:text-foreground">{tr("Privacy", "Prywatność")}</Link>
-          <Link to="/terms" className="hover:text-foreground">{tr("Terms", "Regulamin")}</Link>
-          <span>© 2026 Vistoom</span>
+        {/* Questions */}
+        <section id="questions" className="scroll-mt-4 bg-card py-20 lg:py-28">
+          <div className={`${WRAP} grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-16`}>
+            <div className="flex flex-col gap-4">
+              <h2 className={H2}>{tr("Questions and answers", "Pytania i odpowiedzi")}</h2>
+              <p className="text-muted-foreground">{tr("Something else? Write to ", "Masz inne pytanie? Napisz: ")}<a href={`mailto:${EMAIL}`} className="text-primary underline-offset-4 hover:underline">{EMAIL}</a></p>
+            </div>
+            <div className="border-t border-white/20">
+              {QUESTIONS.map(({ q, a }, i) => (
+                <details key={q} open={i === 0} className="group border-b border-white/20">
+                  <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-4 text-lg font-medium hover:text-primary [&::-webkit-details-marker]:hidden">
+                    {q}<Plus className="h-5 w-5 flex-none transition-transform group-open:rotate-45 motion-reduce:transition-none" />
+                  </summary>
+                  <p className="max-w-2xl pb-6 leading-relaxed text-muted-foreground">{a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Close */}
+        <section className="py-20 lg:py-28">
+          <div className={`${WRAP} flex flex-col items-start justify-between gap-8 lg:flex-row lg:items-center`}>
+            <h2 className={`${H2} max-w-2xl`}>{tr("Try it on your own furniture", "Sprawdź na własnych meblach")}</h2>
+            <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+              <Link to="/login" className={PRIMARY}>{tr("Create free account", "Załóż darmowe konto")}<ArrowRight className="h-4 w-4" /></Link>
+              <a href={`mailto:${EMAIL}`} className={SECONDARY}>{tr("Ask us a question", "Zadaj nam pytanie")}</a>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-border">
+        <div className={`${WRAP} flex flex-wrap items-center justify-between gap-4 py-7 text-sm text-muted-foreground`}>
+          <Logo className="h-5 opacity-70" />
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <Link to="/privacy" className="hover:text-foreground">{tr("Privacy", "Prywatność")}</Link>
+            <Link to="/terms" className="hover:text-foreground">{tr("Terms", "Regulamin")}</Link>
+            <span>© 2026 Vistoom</span>
+          </div>
         </div>
       </footer>
-
     </div>
   );
 }
