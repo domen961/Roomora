@@ -169,7 +169,7 @@ export async function addAutoProduct(input: any, ownHost: string): Promise<Reply
     });
     throw err;
   }
-  if (!data.name || !data.category || !data.imageUrls.length) return fail(422, "not_a_product");
+  if (!data.furniture || !data.name || !data.category || !data.imageUrls.length) return fail(422, "not_a_product");
 
   const checks = [
     ...(trusted ? [] : ["Your website doesn't let our server open this page, so these details came from a visitor's browser. Please confirm they are right."]),

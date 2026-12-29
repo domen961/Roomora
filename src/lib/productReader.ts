@@ -11,6 +11,7 @@ export interface ExtractedProductData {
   name:        string;
   description: string;
   category:    string | null;
+  furniture:   boolean;    // false for lamps, rugs, cushions, covers and the like
   length_cm:   number | null;
   width_cm:    number | null;
   height_cm:   number | null;
@@ -147,6 +148,7 @@ const buildPrompt = (page: ReturnType<typeof readPage>) =>
   "name": "full product name, without prices or discounts",
   "description": "one English sentence naming the material of each part and its finish (glossy, matte, velvet, bouclé, lacquered…). No colours, shapes, sizes or marketing. Skip what the page doesn't say.",
   "category": "table | sofa | chair | bed | wardrobe | other",
+  "furniture": true or false,
   "dining_table": true or false,
   "corner_sofa": true or false,
   "length_cm": number or null,
@@ -159,6 +161,7 @@ const buildPrompt = (page: ReturnType<typeof readPage>) =>
 }
 
 Category: "table" is any table, coffee tables included; "chair" includes armchairs, stools and benches; "sofa" includes corner sofas. dining_table is false for coffee, side and console tables and for desks.
+furniture: false when the product itself is not a piece of furniture: lamps, rugs, cushions, covers, mattresses, mirrors, textiles, decorations, spare parts, fabric samples, gift cards.
 
 Sizes: the outer size of the assembled product, converted to cm.
 - length_cm is the longest horizontal side and width_cm the other one (usually the depth). For chairs and armchairs only, width_cm is side to side (szerokość) and length_cm is front to back (głębokość).
@@ -238,6 +241,7 @@ export function checkAnswer(json: any, page: ReturnType<typeof readPage>): Extra
     name:        typeof json.name === "string" ? json.name : "",
     description: typeof json.description === "string" ? json.description : "",
     category,
+    furniture:   json.furniture !== false,
     length_cm:   length,
     width_cm:    width,
     height_cm:   height,

@@ -29,6 +29,8 @@
     "[data-vistoom-product]:hover{background:linear-gradient(135deg,#FBBF24 0%,#FB923C 100%)!important;box-shadow:0 4px 20px rgba(245,158,11,0.55)!important;transform:translateY(-1px)!important}",
     "[data-vistoom-product]:active{transform:translateY(0)!important;box-shadow:0 2px 8px rgba(245,158,11,0.30)!important}",
     "[data-vistoom-product]:focus-visible{box-shadow:0 0 0 3px rgba(245,158,11,0.50)!important}",
+    ".vistoom-auto{display:block;clear:both;flex-basis:100%;grid-column:1/-1;width:100%;max-width:420px;margin:12px 0}",
+    ".vistoom-auto [data-vistoom-product]{width:100%!important;white-space:normal!important;line-height:1.25!important}",
     ".vistoom-powered{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:5px;font-size:10px;color:#888;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;text-decoration:none;user-select:none;transition:opacity 0.15s ease}",
     ".vistoom-powered:hover{opacity:0.7}"
   ].join("\n");
@@ -209,11 +211,128 @@
     });
   }
 
+  // ── Placing the button by itself ───────────────────────────────────────────
+  // The shop only pastes the script. On product pages we add the button under "Add to cart".
+  // A button the shop placed itself always wins; <script ... data-button="manual"> turns this off.
+
+  var CART_BUTTONS = [
+    ".single_add_to_cart_button",                                     // WooCommerce
+    '[data-button-action="add-to-cart"]',                             // PrestaShop
+    "#product-addtocart-button",                                      // Magento
+    "#projector_button_basket",                                       // IdoSell
+    'form[action*="/cart/add"] [type="submit"], form[action*="/cart/add"] [name="add"]' // Shopify
+  ].join(",");
+  var CART_TEXT = /^\W*(dodaj do (koszyka|torby)|do koszyka|wrzuć do koszyka|kup teraz|add to (cart|basket|bag)|buy now)(?![a-ząćęłńóśźż])/i;
+
+  // The first of these words in the name decides: "Lampa stołowa" is a lamp, "Pokrowiec na sofę" a cover.
+  var FURNITURE = /(^|[^a-ząćęłńóśźż])(st[oó]ł(y|u)?(?![a-ząćęłńóśźż])|stoli[kc]|stołe?k|biurk|ław[aęyk]|konsol|sof[aęy]|kanap|narożnik|wersalk|fotel|krzes|hoker|taboret|puf|szezlong|łóżk|szaf|komod|regał|witryn|kredens|toaletk|półk|table|desk|sofa|couch|chair|stool|bench|bed(?![a-z])|wardrobe|cabinet|sideboard|dresser|bookcase|shel[fv])/i;
+  var NOT_FURNITURE = /(^|[^a-ząćęłńóśźż])(lamp|żyrandol|kinkiet|plafon|żarów|dywan|chodnik|poduszk|poszewk|pościel|kołdr|prześcierad|materac|koc(?![a-ząćęłńóśźż])|narzut|zasłon|firan|pokrowi|obrus|podkładk|lustr|zegar|obraz|plakat|wazon|świec|doniczk|talerz|kubek|kubk|próbk|wzornik|karta podarunkowa|voucher|impregnat|chandelier|rug(?![a-z])|carpet|cushion|pillow|duvet|bedding|mattress|curtain|blanket|mirror|clock|poster|vase|candle|swatch|sample|gift card)/i;
+
+  function notFurniture(name) {
+    var not = name.search(NOT_FURNITURE), is = name.search(FURNITURE);
+    return not >= 0 && (is < 0 || not < is);
+  }
+
+  // Products the page is about. Products listed on category pages are inside an ItemList, or
+  // there are several of them.
+  function structuredProducts() {
+    var found = 0;
+    function walk(node) {
+      if (Array.isArray(node)) { node.forEach(walk); return; }
+      if (!node || typeof node !== "object") return;
+      var types = [].concat(node["@type"]).join(" ");
+      if (/(^|[ /])Product(Group)?( |$)/.test(types)) { found++; return; }
+      walk(node["@graph"]);
+      walk(node.mainEntity);
+    }
+    document.querySelectorAll('script[type="application/ld+json"]').forEach(function (s) {
+      try { walk(JSON.parse(s.textContent)); } catch (e) { /* broken data is common */ }
+    });
+    return found;
+  }
+
+  function isProductPage() {
+    if (location.pathname === "/") return false;
+    var og = document.querySelector('meta[property="og:type"]');
+    if (og && /product(?!\.group)/i.test(og.content)) return true;
+    if (document.body.matches(".single-product, .catalog-product-view, #product, .template-product")) return true;
+    if (structuredProducts() === 1) return true;
+    var items = document.querySelectorAll('[itemtype*="schema.org/Product"]:not([itemprop])');
+    return items.length === 1 && !!items[0].querySelector("h1");
+  }
+
+  function isShown(el) {
+    if (!el.getClientRects().length || getComputedStyle(el).visibility === "hidden") return false;
+    // Bars that stick to the screen repeat the real cart button.
+    for (var p = el; p && p !== document.body; p = p.parentElement) {
+      if (getComputedStyle(p).position === "fixed") return false;
+    }
+    return true;
+  }
+
+  function after(a, b) { return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); }
+
+  function findCartButton(title) {
+    function first(list) {
+      var shown = list.filter(isShown);
+      return shown.filter(function (el) { return after(title, el); })[0] || null;
+    }
+    return first([].slice.call(document.querySelectorAll(CART_BUTTONS))) ||
+      first([].slice.call(document.querySelectorAll('button,a,input[type="submit"],[role="button"]')).filter(function (el) {
+        return CART_TEXT.test((el.value || el.textContent || el.getAttribute("aria-label") || "").replace(/\s+/g, " "));
+      }));
+  }
+
+  // The spot under the whole row that holds the cart button, so nothing in that row is squeezed.
+  function rowOf(el, title) {
+    var row = el;
+    while (row.parentElement && row.parentElement !== document.body && !row.parentElement.contains(title)) {
+      var box = getComputedStyle(row.parentElement);
+      var sideBySide = (/flex/.test(box.display) && !/column/.test(box.flexDirection)) || /grid|table/.test(box.display) ||
+        /inline/.test(getComputedStyle(row).display) || getComputedStyle(row).cssFloat !== "none";
+      if (!sideBySide) break;
+      row = row.parentElement;
+    }
+    return row;
+  }
+
+  var placed = null, placedFor = "", placings = 0;
+
+  function placeButton() {
+    if (script.dataset.button === "manual") return;
+    if (placed && placedFor !== location.pathname) { placed.remove(); placed = null; placings = 0; }   // shops that change pages without loading
+    if (placed && placed.isConnected) return;
+    if (placings >= 20) return;   // a page that keeps removing it doesn't want it
+    if (document.querySelector("[data-vistoom-product],[data-furora-product]")) return;
+    var title = [].slice.call(document.querySelectorAll("h1")).filter(isShown)[0];
+    if (!title || !isProductPage() || notFurniture(title.textContent)) return;
+
+    var cart = findCartButton(title);
+    var spot = cart ? rowOf(cart, title) : title;   // sold out or price on request: under the name
+    placed = document.createElement("div");
+    placed.className = "vistoom-auto";
+    var button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("data-vistoom-product", "");
+    placed.appendChild(button);
+    placed.style.order = getComputedStyle(spot).order;   // some shops arrange the page with CSS
+    spot.insertAdjacentElement("afterend", placed);
+    placedFor = location.pathname;
+    placings++;
+  }
+
   // Wire on DOM ready + observe future elements (e.g. SPAs). The script usually sits in <head>,
   // where there is no body to observe yet.
   function start() {
+    placeButton();
     wireElements();
-    new MutationObserver(wireElements).observe(document.body, { childList: true, subtree: true });
+    // Many shops build parts of the page late, so look again when it has settled.
+    var timer = null;
+    new MutationObserver(function () {
+      wireElements();
+      clearTimeout(timer);
+      timer = setTimeout(function () { placeButton(); wireElements(); }, 300);
+    }).observe(document.body, { childList: true, subtree: true });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

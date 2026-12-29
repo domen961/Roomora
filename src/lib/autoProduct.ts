@@ -27,14 +27,14 @@ function askShopPage(request: { type: string; urls?: string[] }, answerType: str
   });
 }
 
-async function send(body: object): Promise<{ productId: string; photos?: string[] }> {
+export async function sendAutoProduct(body: object): Promise<{ productId: string; photos?: string[] }> {
   const res = await fetch("/api/claude-text", {
     method:  "POST",
     headers: { "Content-Type": "application/json" },
     body:    JSON.stringify({ auto: body }),
   });
   const reply = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`Automatic product: ${reply.error ?? res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`Automatic product: ${reply.error ?? res.status}`), { reason: reply.error as string | undefined });
   return reply;
 }
 
@@ -48,10 +48,10 @@ export async function getAutoProduct(shopId: string, rawUrl: string, onPreparing
 
   onPreparing();
   const { html } = await askShopPage({ type: "vistoom:need-page" }, "vistoom:page", url, 10_000);
-  let reply = await send({ shopId, url, html });
+  let reply = await sendAutoProduct({ shopId, url, html });
   if (reply.photos) {
     const { photos } = await askShopPage({ type: "vistoom:need-photos", urls: reply.photos }, "vistoom:photos", url, 20_000);
-    reply = await send({ shopId, url, photos });
+    reply = await sendAutoProduct({ shopId, url, photos });
   }
   const product = await getProduct(shopId, reply.productId);
   if (!product) throw new Error("The product was read but can't be found");

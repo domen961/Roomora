@@ -3,6 +3,7 @@ import { Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { getSiteDomain, updateSiteDomain } from "@/lib/db";
+import { checkShopPage, type ShopCheck } from "@/lib/shopCheck";
 
 interface Props {
   merchantId: string;
@@ -95,8 +96,70 @@ function SiteDomain({ merchantId }: Props) {
   );
 }
 
+const READ_PROBLEMS: Record<string, string> = {
+  not_a_product:     "This page doesn't look like a piece of furniture. Try the page of one table, chair or sofa.",
+  wrong_site:        "This page is on a different website than the one saved under \"Your website\" below.",
+  too_many_attempts: "This page was tried too often today. Try another product, or this one tomorrow.",
+  daily_limit:       "Today's limit for new products is reached. Try again tomorrow.",
+  blocked:           "Your website doesn't let our server open this page. That's fine: open the page yourself and click the Vistoom button there.",
+};
+
+/** Paste one product link: is the script there, and can the product be read? */
+function CheckShop({ merchantId, onChecked }: Props & { onChecked: () => void }) {
+  const [link,   setLink]   = useState("");
+  const [busy,   setBusy]   = useState(false);
+  const [result, setResult] = useState<ShopCheck | null>(null);
+
+  const check = async () => {
+    setBusy(true);
+    setResult(null);
+    setResult(await checkShopPage(merchantId, link.trim()));
+    setBusy(false);
+    onChecked();
+  };
+
+  const line = (ok: boolean, text: string) => (
+    <p className="flex gap-2 text-xs">
+      <span aria-hidden="true" className={ok ? "text-primary" : "text-destructive"}>{ok ? "✓" : "✕"}</span>
+      <span>{text}</span>
+    </p>
+  );
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex gap-2">
+        <input
+          aria-label="Link to one of your products"
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && link.trim() && !busy) check(); }}
+          placeholder="https://yourshop.com/product/oak-table"
+          className="flex-1 min-w-0 rounded-md border border-input bg-card px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+        />
+        <Button variant="outline" size="sm" onClick={check} disabled={busy || !link.trim()}>
+          {busy ? "Checking…" : "Check"}
+        </Button>
+      </div>
+      <div role="status" className="flex flex-col gap-1.5">
+        {busy && <p className="text-xs text-muted-foreground">Opening the page and reading the product. This can take up to a minute.</p>}
+        {result?.script === "found"   && line(true,  "The Vistoom line is on your website.")}
+        {result?.script === "missing" && line(false, "We don't see the Vistoom line on this page yet. If you added it with a tag manager, open the page and look for the button instead.")}
+        {result?.script === "other"   && line(false, "This page has the Vistoom line of another shop. Paste the one from step 1.")}
+        {result?.product && line(true, `Added to your Catalog: ${result.product.name}${result.product.checks?.length ? ". Please check its details there." : "."}`)}
+        {result?.problem && line(false, READ_PROBLEMS[result.problem] ?? "The product couldn't be read. Check the link and try again.")}
+        {result?.product && result.script === "found" && (
+          <p className="text-xs text-muted-foreground">
+            Now open the page: the button should be under “Add to cart”. If it isn't, place it by hand as described below.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function EmbedSetup({ merchantId }: Props) {
   const { origin } = window.location;
+  const [checks, setChecks] = useState(0);   // the first check fills in the website
 
   const scriptTag = `<script src="${origin}/embed.js" data-shop="${merchantId}"></script>`;
   const buttonAttr = `<button data-vistoom-product>See in your room</button>`;
@@ -106,40 +169,50 @@ export default function EmbedSetup({ merchantId }: Props) {
       <div>
         <h2 className="text-xl text-foreground mb-1">Add Vistoom to your website</h2>
         <p className="text-sm text-muted-foreground">
-          Two steps, and the same code works for every product.
+          One line for your whole shop. The button and your products are added by themselves.
         </p>
       </div>
 
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2 mb-2">
           <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-semibold flex-shrink-0">1</span>
-          <p className="text-sm font-medium">Paste this script tag once in your website's <code className="text-xs bg-card border border-border rounded px-1 py-0.5">&lt;head&gt;</code></p>
+          <p className="text-sm font-medium">Paste this line once in your website's <code className="text-xs bg-card border border-border rounded px-1 py-0.5">&lt;head&gt;</code></p>
         </div>
-        <CopyBlock label="Script tag" value={scriptTag} />
+        <CopyBlock label="Your line" value={scriptTag} />
       </div>
 
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2 mb-2">
           <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-semibold flex-shrink-0">2</span>
-          <p className="text-sm font-medium">Add this button to your product page template</p>
+          <p className="text-sm font-medium">Check it with a link to one of your products</p>
         </div>
-        <CopyBlock label="Product button" value={buttonAttr} />
-        <p className="text-xs text-muted-foreground mt-1">
-          The first time a shopper clicks it on a product, Vistoom reads the name, size and photos from
-          that page and adds the product to your Catalog, where you can correct it. To use a product you
-          added by hand instead, copy its own button with <strong>ID</strong> in the Catalog tab.
-        </p>
+        <CheckShop merchantId={merchantId} onChecked={() => setChecks((n) => n + 1)} />
       </div>
 
-      <SiteDomain merchantId={merchantId} />
+      <SiteDomain key={checks} merchantId={merchantId} />
 
       <div className="rounded-lg border border-border bg-card p-4 flex flex-col gap-1">
         <p className="text-xs font-medium">How it works</p>
         <p className="text-xs text-muted-foreground">
-          When a shopper clicks any element tagged with <code className="bg-secondary rounded px-1">data-vistoom-product</code>,
-          a Vistoom overlay opens. They take a photo of their room and see your product placed inside it — without leaving your page.
+          The button appears on product pages, under “Add to cart”, and stays off lamps, rugs and other things that aren't furniture.
+          The first time a shopper clicks it, Vistoom reads the name, size and photos from that page and adds the product to
+          your Catalog, where you can correct it. Shoppers photograph their room and see the product in it, without leaving your page.
         </p>
       </div>
+
+      <details className="rounded-lg border border-border bg-card p-4">
+        <summary className="text-xs font-medium cursor-pointer">Prefer to place the button yourself?</summary>
+        <div className="flex flex-col gap-2 mt-3">
+          <p className="text-xs text-muted-foreground">
+            Put this in your product page template where you want the button. Pages that have it don't get the automatic one.
+            To use a product you added by hand, copy its own button with <strong>ID</strong> in the Catalog tab.
+          </p>
+          <CopyBlock label="Product button" value={buttonAttr} />
+          <p className="text-xs text-muted-foreground">
+            To turn the automatic button off everywhere, add <code className="bg-secondary rounded px-1">data-button="manual"</code> to your line.
+          </p>
+        </div>
+      </details>
     </div>
   );
 }
