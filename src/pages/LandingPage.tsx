@@ -133,20 +133,21 @@ export default function LandingPage() {
               <h2 className={H2}>{tr("Start free, choose a plan later", "Zacznij za darmo, plan wybierz później")}</h2>
               <p className="text-lg text-muted-foreground">{tr("One point is one picture in a customer's room.", "1 punkt to 1 wizualizacja w pokoju klienta.")}</p>
             </div>
-            <ul className="border-t border-white/20">
+            {/* Cards side by side; the shared rows keep prices, buttons and texts level across them. */}
+            <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {PLANS.map((p) => (
-                <li key={p.name} className="grid items-center gap-x-6 gap-y-3 border-b border-white/20 py-6 sm:grid-cols-2 lg:grid-cols-[9rem_13rem_minmax(0,1fr)_12rem]">
+                <li key={p.name} className="row-span-4 grid grid-rows-subgrid gap-y-5 rounded-lg border border-white/15 bg-card p-5 xl:p-6">
                   <h3 className="text-xl !font-medium !tracking-normal">{p.name}</h3>
-                  <p className={`tabular-nums ${/\d/.test(p.price) ? "text-4xl" : "text-2xl"}`}>{p.price}{/[1-9]/.test(p.price) && <>
+                  <p className={`tabular-nums ${/\d/.test(p.price) ? "text-4xl" : "text-2xl leading-10"}`}>{p.price}{/[1-9]/.test(p.price) && <>
                     <span className="text-base text-muted-foreground">{tr(" / month", " / mies.")}</span>
                     <span className="block text-base text-muted-foreground">{tr("+ VAT", "netto + VAT")}</span>
                   </>}</p>
-                  <div><p className="font-medium">{p.points}</p><p className="text-muted-foreground">{p.note}</p></div>
                   {p.cta
                     ? p.cta.href.startsWith("/")
-                      ? <Link to={p.cta.href} className={PRIMARY}>{p.cta.label}</Link>
-                      : <a href={p.cta.href} className={SECONDARY}>{p.cta.label}</a>
-                    : <p className="text-muted-foreground lg:text-center">{tr("Coming soon", "Już wkrótce")}</p>}
+                      ? <Link to={p.cta.href} className={`${PRIMARY} !px-3`}>{p.cta.label}</Link>
+                      : <a href={p.cta.href} className={`${SECONDARY} !px-3`}>{p.cta.label}</a>
+                    : <p className="flex min-h-12 items-center text-muted-foreground">{tr("Coming soon", "Już wkrótce")}</p>}
+                  <div className="flex flex-col gap-1 border-t border-white/15 pt-5"><p className="font-medium">{p.points}</p><p className="text-muted-foreground">{p.note}</p></div>
                 </li>
               ))}
             </ul>
