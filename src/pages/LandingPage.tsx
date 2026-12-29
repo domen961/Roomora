@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
-import { ArrowRight, Upload, Code, Sparkles } from "lucide-react";
+import { ArrowRight, Code, Sofa, Sparkles } from "lucide-react";
 import Logo from "@/components/Logo";
+import { INSTALL_GUIDES } from "@/lib/installGuide";
 
 export default function LandingPage() {
   return (
@@ -28,7 +29,7 @@ export default function LandingPage() {
             <span className="text-primary">in their own room.</span>
           </h1>
           <p className="text-lg text-muted-foreground max-w-xl leading-relaxed">
-            One script tag on your product page. Customers snap a photo of their room — Vistoom places your furniture in it instantly, powered by AI.
+            Paste one line into your shop. The button and your products are added by themselves, and customers see your furniture in a photo of their own room.
           </p>
         </div>
 
@@ -78,28 +79,28 @@ export default function LandingPage() {
         <div className="max-w-4xl mx-auto flex flex-col gap-16">
           <div className="text-center flex flex-col gap-3">
             <h2 className="text-3xl font-light tracking-wide">Three steps. That's it.</h2>
-            <p className="text-muted-foreground">No app to install. No developer needed beyond a paste.</p>
+            <p className="text-muted-foreground">No 3D models, and no products to type in.</p>
           </div>
 
           <div className="grid sm:grid-cols-3 gap-8">
             {[
               {
-                icon: <Upload className="h-6 w-6 text-primary" />,
+                icon: <Code className="h-6 w-6 text-primary" />,
                 step: "01",
-                title: "Add your products",
-                body: "Paste a product page URL and Vistoom pulls in the photos and details automatically — or drop product photos straight in. No 3D models, no developer.",
+                title: "Paste one line",
+                body: "Copy your line from the dashboard and paste it into your shop once. We show you where it goes in your shop system.",
               },
               {
-                icon: <Code className="h-6 w-6 text-primary" />,
+                icon: <Sofa className="h-6 w-6 text-primary" />,
                 step: "02",
-                title: "Paste one script tag",
-                body: "Copy your embed snippet and paste it into your shop's HTML. Add a single attribute to any button or element on your product pages.",
+                title: "Your products add themselves",
+                body: "The button appears on your furniture pages. Vistoom reads each product's name, size and photos from its page. You can correct anything in your catalog.",
               },
               {
                 icon: <Sparkles className="h-6 w-6 text-primary" />,
                 step: "03",
                 title: "Customers see it live",
-                body: "Shoppers click the button, photograph their room, and see your exact product placed there by AI — before they buy.",
+                body: "Shoppers click the button, photograph their room and see your product in it before they buy.",
               },
             ].map(({ icon, step, title, body }) => (
               <div key={step} className="flex flex-col gap-4">
@@ -120,11 +121,11 @@ export default function LandingPage() {
       <section className="border-t border-border px-6 py-24 bg-card/40">
         <div className="max-w-2xl mx-auto flex flex-col gap-8 items-center text-center">
           <h2 className="text-3xl font-light tracking-wide">The whole integration.</h2>
-          <p className="text-muted-foreground">Two snippets. Your customers get a premium AR-like experience.</p>
+          <p className="text-muted-foreground">One line for your whole shop.</p>
           <div className="w-full text-left flex flex-col gap-4">
             <div className="rounded-lg border border-border bg-background overflow-hidden">
               <div className="px-4 py-2 border-b border-border flex items-center justify-between">
-                <span className="text-xs text-muted-foreground font-mono">Paste once in &lt;head&gt;</span>
+                <span className="text-xs text-muted-foreground font-mono">Paste once in your shop</span>
               </div>
               <pre className="px-4 py-4 text-xs text-muted-foreground font-mono overflow-x-auto leading-relaxed">
                 <span className="text-primary/70">&lt;script</span>
@@ -134,18 +135,9 @@ export default function LandingPage() {
                 {`="YOUR_SHOP_ID"></script>`}
               </pre>
             </div>
-            <div className="rounded-lg border border-border bg-background overflow-hidden">
-              <div className="px-4 py-2 border-b border-border">
-                <span className="text-xs text-muted-foreground font-mono">Add to any button on your product page</span>
-              </div>
-              <pre className="px-4 py-4 text-xs text-muted-foreground font-mono overflow-x-auto leading-relaxed">
-                <span className="text-primary/70">&lt;button</span>
-                {` `}
-                <span className="text-primary/70">data-vistoom-product</span>
-                {`="PRODUCT_ID">\n  See in your room\n`}
-                <span className="text-primary/70">&lt;/button&gt;</span>
-              </pre>
-            </div>
+            <p className="text-sm text-muted-foreground text-center">
+              Step-by-step instructions for {INSTALL_GUIDES.filter((g) => g.id !== "other").map((g) => g.name.replace(/ \(.*/, "")).join(", ")} and other systems.
+            </p>
           </div>
         </div>
       </section>

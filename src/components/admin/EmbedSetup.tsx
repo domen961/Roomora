@@ -3,6 +3,7 @@ import { Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { getSiteDomain, updateSiteDomain } from "@/lib/db";
+import { INSTALL_GUIDES } from "@/lib/installGuide";
 import { checkShopPage, type ShopCheck } from "@/lib/shopCheck";
 
 interface Props {
@@ -20,7 +21,7 @@ function CopyBlock({ label, value }: { label: string; value: string }) {
     <div className="flex flex-col gap-2">
       <p className="text-xs uppercase tracking-widest text-muted-foreground">{label}</p>
       <div className="relative">
-        <pre className="rounded-lg bg-card border border-border p-4 text-xs text-foreground overflow-x-auto whitespace-pre-wrap break-all pr-10 font-mono">
+        <pre className="rounded-lg bg-card border border-border p-4 text-xs text-foreground overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] pr-10 font-mono">
           {value}
         </pre>
         <button
@@ -96,6 +97,50 @@ function SiteDomain({ merchantId }: Props) {
   );
 }
 
+/** Where to paste the line in the shop's own system, and a message for whoever does it for them. */
+function WhereToPaste({ line }: { line: string }) {
+  const [id, setId] = useState("");
+  const guide = INSTALL_GUIDES.find((g) => g.id === id);
+
+  const message = `Hi! Please add this line to our online shop, on every page, just before </head>:
+
+${line}
+
+It adds a "See it in your room" button to our furniture pages. Nothing else has to be changed. The button appears for customers as soon as the line is saved.
+
+Questions: contact@vistoom.com`;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+        Which system does your shop run on?
+        <select
+          value={id}
+          onChange={(e) => setId(e.target.value)}
+          className="rounded-md border border-input bg-card px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+        >
+          <option value="">Choose to see where the line goes</option>
+          {INSTALL_GUIDES.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </select>
+      </label>
+
+      {guide && (
+        <div className="rounded-lg border border-border bg-card p-4 flex flex-col gap-3">
+          <ol className="list-decimal pl-4 flex flex-col gap-1.5 text-sm text-foreground marker:text-primary">
+            {guide.steps.map((step) => <li key={step}>{step}</li>)}
+          </ol>
+          {guide.note && <p className="text-xs text-muted-foreground">{guide.note}</p>}
+        </div>
+      )}
+
+      <details className="rounded-lg border border-border bg-card p-4" open={id === "other" || id === "prestashop"}>
+        <summary className="text-xs font-medium cursor-pointer">Someone else looks after your website? Send them this</summary>
+        <div className="mt-3"><CopyBlock label="Message" value={message} /></div>
+      </details>
+    </div>
+  );
+}
+
 const READ_PROBLEMS: Record<string, string> = {
   not_a_product:     "This page doesn't look like a piece of furniture. Try the page of one table, chair or sofa.",
   wrong_site:        "This page is on a different website than the one saved under \"Your website\" below.",
@@ -143,7 +188,7 @@ function CheckShop({ merchantId, onChecked }: Props & { onChecked: () => void })
       <div role="status" className="flex flex-col gap-1.5">
         {busy && <p className="text-xs text-muted-foreground">Opening the page and reading the product. This can take up to a minute.</p>}
         {result?.script === "found"   && line(true,  "The Vistoom line is on your website.")}
-        {result?.script === "missing" && line(false, "We don't see the Vistoom line on this page yet. If you added it with a tag manager, open the page and look for the button instead.")}
+        {result?.script === "missing" && line(false, "We don't see the Vistoom line on this page yet. If you just added it, clear your shop's cache and check again.")}
         {result?.script === "other"   && line(false, "This page has the Vistoom line of another shop. Paste the one from step 1.")}
         {result?.product && line(true, `Added to your Catalog: ${result.product.name}${result.product.checks?.length ? ". Please check its details there." : "."}`)}
         {result?.problem && line(false, READ_PROBLEMS[result.problem] ?? "The product couldn't be read. Check the link and try again.")}
@@ -176,9 +221,13 @@ export default function EmbedSetup({ merchantId }: Props) {
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2 mb-2">
           <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-semibold flex-shrink-0">1</span>
-          <p className="text-sm font-medium">Paste this line once in your website's <code className="text-xs bg-card border border-border rounded px-1 py-0.5">&lt;head&gt;</code></p>
+          <p className="text-sm font-medium">Paste this line once in your shop</p>
         </div>
         <CopyBlock label="Your line" value={scriptTag} />
+        <p className="text-xs text-muted-foreground mt-1 mb-3">
+          The button appears for shoppers on all your furniture pages as soon as you save.
+        </p>
+        <WhereToPaste line={scriptTag} />
       </div>
 
       <div className="flex flex-col gap-1">
