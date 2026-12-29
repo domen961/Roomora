@@ -171,7 +171,11 @@ const table = lang === "pl" ? pl : en;
 
 if (typeof document !== "undefined") {
   document.documentElement.lang = lang;
-  if (lang === "pl") document.title = "Vistoom — Zobacz mebel w swoim pokoju";
+  if (lang === "pl") {
+    document.title = "Vistoom — Zobacz mebel w swoim pokoju";
+    document.querySelector('meta[name="description"]')?.setAttribute("content",
+      "Klienci widzą Twoje meble w swoim pokoju jeszcze przed zakupem. Wklejasz jedną linijkę kodu, a produkty dodają się same. Działa z Shoperem, IdoSell, WooCommerce i innymi.");
+  }
 }
 
 /** The text in the page's language. */

@@ -23,8 +23,8 @@ const SECONDARY = "inline-flex min-h-12 items-center justify-center rounded-md b
 
 const PLANS = [
   { name: tr("Free", "Darmowy"),        price: tr("€0", "0 €"), points: tr("25 pictures to start", "25 wizualizacji na start"), note: tr("Everything included, so you can test it in your shop.", "Wszystkie funkcje, żeby sprawdzić je w swoim sklepie."), cta: { label: tr("Get started free", "Zacznij za darmo"), href: "/login" } },
-  { name: "Starter",                    price: tr("€120", "120 €"), points: tr("300 pictures a month", "300 wizualizacji miesięcznie"), note: tr("Email support.", "Wsparcie e-mailowe."), cta: null },
-  { name: "Pro",                        price: tr("€240", "240 €"), points: tr("800 pictures a month", "800 wizualizacji miesięcznie"), note: tr("Priority support.", "Priorytetowe wsparcie."), cta: null },
+  { name: "Starter",                    price: tr("€89", "89 €"), points: tr("300 pictures a month", "300 wizualizacji miesięcznie"), note: tr("Email support.", "Wsparcie e-mailowe."), cta: null },
+  { name: "Pro",                        price: tr("€199", "199 €"), points: tr("800 pictures a month", "800 wizualizacji miesięcznie"), note: tr("Priority support.", "Priorytetowe wsparcie."), cta: null },
   { name: tr("Custom", "Indywidualny"), price: tr("Let's talk", "Porozmawiajmy"), points: tr("Matched to your traffic", "Dopasowany do Twojego ruchu"), note: tr("Price depends on the number of pictures.", "Cena zależy od liczby wizualizacji."), cta: { label: tr("Write to us", "Napisz do nas"), href: `mailto:${EMAIL}?subject=Vistoom` } },
 ];
 
@@ -69,7 +69,11 @@ export default function LandingPage() {
               {tr("Your furniture, in your customer's own room", "Twoje meble w pokoju Twojego klienta")}
             </h1>
             <p className="max-w-lg text-lg leading-relaxed text-muted-foreground">
-              {tr("Shoppers take one photo of their room and see your sofa, table or chair in it before they buy. You add one line to your shop.", "Klient robi jedno zdjęcie pokoju i jeszcze przed zakupem widzi w nim Twoją sofę, stół lub krzesło. Ty dodajesz do sklepu jedną linijkę.")}
+              {tr("Shoppers take one photo of their room and see your sofa, table or chair in it before they buy.", "Klient robi jedno zdjęcie pokoju i jeszcze przed zakupem widzi w nim Twoją sofę, stół lub krzesło.")}
+            </p>
+            <p className="max-w-lg text-lg leading-relaxed">
+              <strong className="font-medium">{tr("You paste one line of code. Your products add themselves, at their real size.", "Ty wklejasz jedną linijkę kodu. Produkty dodają się same, w prawdziwych wymiarach.")}</strong>{" "}
+              <span className="text-muted-foreground">{tr("Works with Shoper, IdoSell, WooCommerce and more.", "Działa z Shoperem, IdoSell, WooCommerce i innymi.")}</span>
             </p>
             <div className="flex flex-col gap-3 sm:flex-row">
               <Link to="/login" className={PRIMARY}>{tr("Get started free", "Zacznij za darmo")}<ArrowRight className="h-4 w-4" /></Link>
