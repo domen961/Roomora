@@ -3,8 +3,7 @@ import { NoPicture, refusalIn } from "./refusal";
 
 /**
  * Gen Points. The server takes them and keeps count; without a ticket from here it makes no
- * picture. One ticket covers one room photo: the first picture, the free second try, and repeats
- * when a picture never arrived.
+ * picture. One ticket pays for one picture, and for its repeat when that picture never arrived.
  */
 
 async function ask(body: object): Promise<void> {
@@ -23,18 +22,5 @@ export const checkGenPoint = (merchantId: string | undefined) => ask({ merchantI
 export async function buyTicket(merchantId: string | undefined): Promise<string> {
   const ticket = crypto.randomUUID();
   await ask({ merchantId, ticket });
-  return ticket;
-}
-
-// Tickets of the latest photos, for the free second try.
-const tickets = new Map<string, string>();
-export const ticketOf = (photo: string) => tickets.get(photo);
-
-/** The ticket for this photo: the one already paid for, or a new one. */
-export async function ticketFor(photo: string, merchantId: string | undefined, paid?: string | null): Promise<string> {
-  const ticket = paid ?? await buyTicket(merchantId);
-  tickets.delete(photo);
-  if (tickets.size >= 3) tickets.delete(tickets.keys().next().value!);
-  tickets.set(photo, ticket);
   return ticket;
 }

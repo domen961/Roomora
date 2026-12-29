@@ -8,8 +8,8 @@ export const config = {
 
 /**
  * POST { merchantId, check: true }  is there a point left? Takes nothing.
- * POST { merchantId, ticket }       takes one point; `ticket` (a new random ID) then pays for the
- *                                   pictures of one photo at /api/openai-image. Repeating is free.
+ * POST { merchantId, ticket }       takes one point; `ticket` (a new random ID) then pays for one
+ *                                   picture at /api/openai-image. Sending the same one again is free.
  * → { ok: true } or { ok: false, error: "no_points" | "too_many" | ... }
  */
 export default async function handler(req: any, res: any) {

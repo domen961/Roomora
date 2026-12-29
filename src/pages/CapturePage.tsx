@@ -6,7 +6,7 @@ import { getProduct, getVariants, type ProductVariant } from "@/lib/db";
 import { placeInRoom } from "@/lib/gemini";
 import { openCamera, ROOM_PHOTO_SIZE, takePhoto } from "@/lib/camera";
 import { PhotoProblem } from "@/lib/photoProblem";
-import { checkGenPoint, ticketFor, ticketOf } from "@/lib/quota";
+import { buyTicket, checkGenPoint } from "@/lib/quota";
 import { NoPicture, shopperText } from "@/lib/refusal";
 import { saveImage, shareImage } from "@/lib/saveImage";
 import { useKeepAwake } from "@/lib/keepAwake";
@@ -60,7 +60,6 @@ export default function CapturePage() {
   const [error,       setError]       = useState("");
   const [resultImage, setResultImage] = useState<string | null>(null);
   const [lastPhoto,   setLastPhoto]   = useState<string>("");
-  const regenCountRef = useRef(0);   // regenerations of the current photo (1st is free)
   const owedRef       = useRef<string | null>(null);   // ticket of a picture that never arrived
   const [sameAgain, setSameAgain] = useState(false);   // the error screen offers the same photo again
   const [problem, setProblem] = useState<PhotoProblem | null>(null);   // the photo can't be used, or the table seems too big
@@ -94,31 +93,21 @@ export default function CapturePage() {
   }, [cameraKey, cameraFailed]);
 
   // ── Process a photo (direct mode: call Gemini right here on the phone) ─────
-  const processPhoto = async (photo: string, kind: "new" | "regen" | "again" = "new", allowTight = false) => {
+  const processPhoto = async (photo: string, allowTight = false) => {
     if (!token) return;
     setLastPhoto(photo);   // store for regenerate
     setPhase("generating");
     setSameAgain(false);
     setProblem(null);
 
-    // First regeneration of a photo is free; the initial generation and any later
-    // regenerations consume a Gen Point. A new photo resets the free-regen allowance.
-    // A picture that never arrived is tried again without paying twice.
-    let free = false;
-    if (kind === "regen") {
-      regenCountRef.current += 1;
-      if (regenCountRef.current === 1) free = true;  // first regen free
-    } else if (kind === "new") {
-      regenCountRef.current = 0;
-    }
-
     try {
       if (isDirectMode && product) {
         // ── DIRECT MODE: phone runs Gemini itself ────────────────────────────
-        // Look for a Gen Point first, but only take it once the photo turns out to be usable
-        const paid = owedRef.current ?? (free ? ticketOf(photo) : null);
+        // Every picture takes a Gen Point; one that never arrived is tried again without paying twice.
+        // Look for a point first, but only take it once the photo turns out to be usable.
+        const paid = owedRef.current;
         if (!paid) await checkGenPoint(merchantId);
-        const beforePicture = async () => owedRef.current = await ticketFor(photo, merchantId, paid);
+        const beforePicture = async () => owedRef.current = paid ?? await buyTicket(merchantId);
 
         // Use the selected variant's images, or the base product images if index 0
         const activeImages = variantIndex === 0
@@ -247,9 +236,9 @@ export default function CapturePage() {
           {lastPhoto && (
             <div className="flex flex-col items-center gap-1.5 w-full max-w-xs">
               <p className="text-white/45 text-xs">
-                {regenCountRef.current === 0 ? t("regenFree") : t("regenAgain")}
+                {t("regenAgain")}
               </p>
-              <button onClick={() => processPhoto(lastPhoto, "regen")}
+              <button onClick={() => processPhoto(lastPhoto)}
                 className="w-full flex items-center justify-center gap-2 rounded-xl border border-white/25 bg-white/5 backdrop-blur-sm py-2.5 text-sm font-medium text-white/70 active:scale-95 transition-transform">
                 <RefreshCw className="h-4 w-4" />{t("regenerate")}
               </button>
@@ -292,7 +281,7 @@ export default function CapturePage() {
         <p className={problem ? "text-sm text-muted-foreground max-w-xs" : "text-sm text-destructive max-w-xs"}>{error}</p>
         {/* The same photo goes again; when it was paid for already, it costs nothing more. */}
         {sameAgain && (
-          <button onClick={() => { setError(""); processPhoto(lastPhoto, "again", !!problem); }}
+          <button onClick={() => { setError(""); processPhoto(lastPhoto, !!problem); }}
             className="rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-black active:scale-95 transition-transform">
             {problem ? t("showAnyway") : t("tryAgain")}
           </button>

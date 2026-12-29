@@ -31,7 +31,7 @@ export default function TermsPl() {
       </Section>
 
       <Section title="6. Punkty i wykorzystanie">
-        <p>Wykorzystanie usługi jest rozliczane w „punktach” (Gen Points). Jeden punkt odpowiada wygenerowaniu jednej wizualizacji pokoju. W ramach uprzejmości pierwsze ponowne wygenerowanie dla danego zdjęcia nie zużywa punktu. Punkty nie mają wartości pieniężnej, są przypisane do okresu Twojego planu, nie można ich przenosić ani otrzymać za nie zwrotu, chyba że wymaga tego prawo.</p>
+        <p>Wykorzystanie usługi jest rozliczane w „punktach” (Gen Points). Jeden punkt odpowiada wygenerowaniu jednej wizualizacji pokoju. Wygenerowanie kolejnej wizualizacji tego samego zdjęcia zużywa kolejny punkt. Ponowna próba po tym, jak wizualizacja nie dotarła, nie zużywa punktu. Punkty nie mają wartości pieniężnej, są przypisane do okresu Twojego planu, nie można ich przenosić ani otrzymać za nie zwrotu, chyba że wymaga tego prawo.</p>
       </Section>
 
       <Section title="7. Plany i opłaty">

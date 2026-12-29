@@ -10,7 +10,7 @@ const COUNTRY = "Poland";
 
 export default function TermsPage() {
   return (
-    <LegalPage title={tr("Terms of Service", "Regulamin")} updated={tr("1 July 2026", "1 lipca 2026")}>
+    <LegalPage title={tr("Terms of Service", "Regulamin")} updated={tr("29 December 2026", "29 grudnia 2026")}>
       {lang === "pl" ? <TermsPl /> : (
         <>
           <Section title="1. Agreement">
@@ -39,7 +39,7 @@ export default function TermsPage() {
           </Section>
 
           <Section title="6. Gen Points and usage">
-            <p>Generation usage is metered in "Gen Points". One Gen Point corresponds to one room-preview generation. As a courtesy, the first regeneration of a given photo does not consume a point. Gen Points have no cash value, are tied to your plan period, and are non-transferable and non-refundable except where required by law.</p>
+            <p>Generation usage is metered in "Gen Points". One Gen Point corresponds to one room-preview generation. Generating another preview of the same photo consumes another point. A repeat attempt after a preview failed to arrive does not. Gen Points have no cash value, are tied to your plan period, and are non-transferable and non-refundable except where required by law.</p>
           </Section>
 
           <Section title="7. Plans and fees">

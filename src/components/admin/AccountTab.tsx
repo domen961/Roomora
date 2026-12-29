@@ -14,7 +14,7 @@ interface Props {
 const TIER_LABELS: Record<string, string> = {
   free:  tr("Free — 25 Gen Points", "Darmowy — 25 punktów"),
   tier1: tr("Starter — 300 Gen Points / month", "Starter — 300 punktów miesięcznie"),
-  tier2: tr("Pro — 1,000 Gen Points / month", "Pro — 1000 punktów miesięcznie"),
+  tier2: tr("Pro — 800 Gen Points / month", "Pro — 800 punktów miesięcznie"),
   tier3: tr("Custom — negotiated allocation", "Indywidualny — liczba punktów według umowy"),
 };
 

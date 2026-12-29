@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { placeInRoom } from "@/lib/gemini";
 import { openCamera, takePhoto } from "@/lib/camera";
 import { PhotoProblem } from "@/lib/photoProblem";
-import { checkGenPoint, ticketFor, ticketOf } from "@/lib/quota";
+import { buyTicket, checkGenPoint } from "@/lib/quota";
 import { NoPicture, shopperText } from "@/lib/refusal";
 import { putCapture, watchCapture } from "@/lib/captures";
 import { useKeepAwake } from "@/lib/keepAwake";
@@ -21,7 +21,6 @@ interface Props {
   onPhotoReady?:          (photo: string) => void;  // fires before processing — lets parent store room photo
   autoProcessPhoto?:      string;                    // if set, auto-process this photo on mount (regenerate)
   productImagesOverride?: string[];                  // when a variant is selected, use these images instead of product.images
-  skipQuota?:             boolean;                   // true for the first (free) regeneration — don't consume a Gen Point
 }
 
 const isMobile =
@@ -31,7 +30,7 @@ const isMobile =
 
 type Phase = "idle" | "processing" | "error";
 
-export default function RoomStep({ product, merchantId, onResult, onBack, onPhotoReady, autoProcessPhoto, productImagesOverride, skipQuota }: Props) {
+export default function RoomStep({ product, merchantId, onResult, onBack, onPhotoReady, autoProcessPhoto, productImagesOverride }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -119,12 +118,12 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
       setProblem(null);
       setPhase("processing");
       try {
-        // The first regeneration of a room photo is free — skipQuota is set by the parent.
+        // Every picture takes a Gen Point, also another one of the same photo.
         // A picture that never arrived is tried again without paying twice.
         // The point is only taken once the photo turns out to be usable.
-        const paid = owedRef.current ?? (skipQuota ? ticketOf(roomPhoto) : null);
+        const paid = owedRef.current;
         if (!paid) await checkGenPoint(merchantId);
-        const beforePicture = async () => owedRef.current = await ticketFor(roomPhoto, merchantId, paid);
+        const beforePicture = async () => owedRef.current = paid ?? await buyTicket(merchantId);
 
         const activeImages = productImagesOverride ?? product.images;
         const result = await placeInRoom(
@@ -151,7 +150,7 @@ export default function RoomStep({ product, merchantId, onResult, onBack, onPhot
         setPhase("error");
       }
     },
-    [product, onResult, skipQuota, merchantId, productImagesOverride]
+    [product, onResult, merchantId, productImagesOverride]
   );
 
   const handleCapture = useCallback(() => {

@@ -16,7 +16,6 @@ interface Props {
   merchantId?:        string;          // to charge a Gen Point for Fix/HD
   onReset:            () => void;
   onRegenerate?:      () => void;  // re-run with the same room photo
-  freeRegenAvailable?: boolean;    // true until the one free regeneration is used
 }
 
 const isMobile =
@@ -24,9 +23,8 @@ const isMobile =
   (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 
-export default function ResultStep({ result, productName, category, merchantId, onReset, onRegenerate, freeRegenAvailable }: Props) {
+export default function ResultStep({ result, productName, category, merchantId, onReset, onRegenerate }: Props) {
   const filename = `vistoom-${productName.replace(/\s+/g, "-").toLowerCase()}`;
-  const regenHint = freeRegenAvailable ? t("regenFree") : t("regenAgain");
 
   // "Fix"/"HD" passes — refine or upgrade the current result in place (repeatable).
   const [fixed, setFixed] = useState<string | null>(null);
@@ -110,7 +108,6 @@ export default function ResultStep({ result, productName, category, merchantId, 
                   <RefreshCw className="h-4 w-4" />{t("regenerate")}
                 </button>
               )}
-              {onRegenerate && freeRegenAvailable && <p className="text-white/45 text-[11px] text-center">{regenHint}</p>}
               {quotaMsg && <p className="text-xs text-red-300 text-center">{quotaMsg}</p>}
             </div>
           )}
@@ -206,7 +203,7 @@ export default function ResultStep({ result, productName, category, merchantId, 
         {/* Regenerate — separated with hint */}
         {onRegenerate && (
           <div className="flex flex-col items-center gap-2 pt-1 border-t border-border">
-            <p className="text-xs text-muted-foreground">{regenHint}</p>
+            <p className="text-xs text-muted-foreground">{t("regenAgain")}</p>
             <Button variant="outline" size="sm" onClick={onRegenerate} className="gap-2" disabled={fixing}>
               <RefreshCw className="h-3.5 w-3.5" />
               {t("regenerate")}

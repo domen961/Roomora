@@ -13,8 +13,8 @@ const fromEnv = (name: string, usual: number) => {
   return process.env[name]?.trim() && Number.isInteger(n) && n >= 0 ? n : usual;
 };
 
-/** Pictures one point allows: the first, the free second try, and a repeat for each that goes wrong. */
-export const PICTURES_PER_POINT = 4;
+/** Pictures one point allows: the picture itself, and one repeat for when it goes wrong. */
+export const PICTURES_PER_POINT = 2;
 
 // Phones on a mobile network can share one address, so these are far above what one person needs.
 const PER_VISITOR = {
